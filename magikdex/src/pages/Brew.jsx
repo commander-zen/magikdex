@@ -132,8 +132,9 @@ function expandRows(rows, section) {
 // Legality is the Commander ban list and nothing else (Ben, 2026-11-28: "the
 // only legality I care about is the ban list"). Officially spoiled cards are
 // fair to proxy, so a previewed card Scryfall calls not legal yet (the Dune
-// Secret Lair: Chani in a Muad'Dib deck) shows like any other card.
-const COMMANDER_OK = "-banned:commander";
+// Secret Lair: Chani in a Muad'Dib deck) shows like any other card. Un-cards
+// and digital-only cards stay out (Ben, Nov 28: "Keep them out").
+const COMMANDER_OK = "game:paper -banned:commander -is:funny";
 function withColorIdentity(q, colorIdentity) {
   const ci = colorIdentity?.length ? colorIdentity.join("").toLowerCase() : "c";
   const typed = (q ?? "").trim();
