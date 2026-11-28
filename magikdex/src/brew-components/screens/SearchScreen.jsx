@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef } from "react";
 import { getSettings } from "../../lib/settings.js";
-import SearchChips from "../../components/SearchChips.jsx";
-import { SEARCH_CHIPS } from "../../data/searchChips.js";
 
 // Spine screens pad for the notch (top) and home indicator (bottom) now that
 // no tab bar absorbs the bottom. The back chevron lives at the top-left inset.
@@ -68,36 +66,19 @@ function splitLandFilter(q) {
   return { clean, includeLands: !has };
 }
 
-// A chip's tags are OR'd together within the chip, parenthesized so the
-// group binds as one unit once ANDed against the raw text and other chips.
-function chipExpression(chip) {
-  return `(${chip.tags.map(t => `otag:${t}`).join(" or ")})`;
-}
-
 export default function SearchScreen({ onSearch, loading, error, initialQuery, narrowStack = false, stackCount = 0 }) {
   const initial = splitLandFilter(initialQuery);
   const [brewInput,     setBrewInput]     = useState(initial.clean);
   const [includeLands,  setIncludeLands]  = useState(initial.includeLands);
   const [historyIndex,  setHistoryIndex]  = useState(-1);
   const [draftInput,    setDraftInput]    = useState("");
-  const [selectedChips, setSelectedChips] = useState(new Set());
   const [rawMode] = useState(() => getSettings().rawQueryMode);
   const inputRef = useRef(null);
 
   const isDisabled = loading;
-  const hasChips = selectedChips.size > 0;
   // Narrow mode filters the current stack in place — an empty box is valid there
   // (it clears the filter / shows all), so SEARCH stays enabled regardless.
-  const canSearch = !isDisabled && (narrowStack || !includeLands || Boolean(brewInput.trim()) || hasChips);
-
-  function toggleChip(id) {
-    setSelectedChips(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  const canSearch = !isDisabled && (narrowStack || !includeLands || Boolean(brewInput.trim()));
 
   // Pre-fill with the session's active query, cursor at the end — never a
   // blank box when a query is already active.
@@ -111,13 +92,10 @@ export default function SearchScreen({ onSearch, loading, error, initialQuery, n
   function handleSearch() {
     if (isDisabled) return;
     const input = brewInput.trim();
-    // Selected chips AND together (each chip's own tags OR'd within it), then
-    // AND onto the raw text — the whole thing still flows through onSearch
-    // exactly like a typed-only query, so the color-identity wrapper (applied
-    // by the caller) and the lands toggle both still apply unchanged.
-    const chipParts = SEARCH_CHIPS.filter(c => selectedChips.has(c.id)).map(chipExpression);
-    const combined = [input, ...chipParts].filter(Boolean).join(" ");
-    const finalQuery = includeLands ? combined : `${combined} -t:land`.trim();
+    // The typed text is the whole query (Ben, 2026-11-28: the theme chips are
+    // gone, "we use scryfall syntax"). The caller adds the color-identity
+    // wrapper; the lands toggle still applies.
+    const finalQuery = includeLands ? input : `${input} -t:land`.trim();
     // Narrow mode allows an empty query — that's how you clear the filter.
     if (!finalQuery && !narrowStack) return;
     if (input) saveToHistory(input);
@@ -172,16 +150,6 @@ export default function SearchScreen({ onSearch, loading, error, initialQuery, n
 
         {/* ── Spacer ── */}
         <div style={{ flex: 1 }} />
-
-        {/* ── Guided search chips — selected chips fold into the compiled
-              query on SEARCH (see handleSearch); toggling alone runs nothing.
-              Hidden in narrow mode: chips are otag theme filters, which can't be
-              evaluated against the already-dealt relevance stack. ── */}
-        {!narrowStack && (
-          <div style={{ marginBottom: 12 }}>
-            <SearchChips selected={selectedChips} onToggle={toggleChip} />
-          </div>
-        )}
 
         {/* ── Narrow-mode hint — this filters the current stack, not a new search ── */}
         {narrowStack && (
