@@ -129,15 +129,11 @@ function expandRows(rows, section) {
 // legality and color filter only reached the last OR branch. Without an OR the
 // query is passed through byte-for-byte (AND is AND either way).
 //
-// Unreleased cards count too (Ben, 2026-11-28: "Show unreleased cards").
-// Scryfall marks a previewed card not legal anywhere until it comes out (the
-// Dune Secret Lair: Chani in a Muad'Dib deck), so legal:commander alone hides
-// it. A first try used year>today and Chani still didn't show (Ben, Nov 28):
-// a Secret Lair printing may carry a release date that isn't in the future.
-// So the second branch doesn't use dates at all: any paper card that isn't
-// banned in Commander and isn't an un-card (is:funny). SwipeScreen marks the
-// ones that aren't legal yet.
-const COMMANDER_OK = "(legal:commander or (game:paper -banned:commander -is:funny))";
+// Legality is the Commander ban list and nothing else (Ben, 2026-11-28: "the
+// only legality I care about is the ban list"). Officially spoiled cards are
+// fair to proxy, so a previewed card Scryfall calls not legal yet (the Dune
+// Secret Lair: Chani in a Muad'Dib deck) shows like any other card.
+const COMMANDER_OK = "-banned:commander";
 function withColorIdentity(q, colorIdentity) {
   const ci = colorIdentity?.length ? colorIdentity.join("").toLowerCase() : "c";
   const typed = (q ?? "").trim();

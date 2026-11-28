@@ -453,10 +453,6 @@ export default function SwipeScreen({
   const { gameChangerIds } = useGameChangers();
   const isGameChanger = card?.game_changer === true ||
     Boolean(card?.oracle_id && gameChangerIds.has(card.oracle_id));
-  // A card Scryfall calls not Commander legal (unreleased, e.g. a previewed
-  // Secret Lair). Legal search lets these in (Brew.jsx withColorIdentity), so
-  // the card says so. null when the card is legal.
-  const notLegalUntil = unreleasedUntil(card);
   const commanderName    = commanderCard?.name ?? null;
   const commanderArt     = commanderCard?.art ?? null;
 
@@ -673,26 +669,6 @@ export default function SwipeScreen({
                         fontSize: 28, color: "var(--color-text-primary)", letterSpacing: 2,
                         textAlign: "center", padding: "0 32px",
                       }}>{c.name}</span>
-                    </div>
-                  )}
-
-                  {isCurrent && notLegalUntil && (
-                    <div style={{
-                      position: "absolute",
-                      left: 10, top: 10,
-                      zIndex: 6,
-                      background: "rgba(10,14,26,0.85)",
-                      padding: "3px 6px",
-                      pointerEvents: "none",
-                    }}>
-                      <span style={{
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: 10,
-                        letterSpacing: "0.1em",
-                        color: "#f2b84b",
-                      }}>
-                        NOT LEGAL {notLegalUntil}
-                      </span>
                     </div>
                   )}
 
@@ -1358,19 +1334,4 @@ export default function SwipeScreen({
       )}
     </div>
   );
-}
-
-// What the not-legal plate says, or null when the card is Commander legal.
-// Search lets in paper cards Scryfall calls not legal (unreleased ones, like
-// the Dune Secret Lair before Nov 30), so they say so. "UNTIL NOV 30" is added
-// only when Scryfall's release date for this printing is in the future.
-function unreleasedUntil(card) {
-  if (!card || card.legalities?.commander !== "not_legal") return null;
-  const r = card.released_at;
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  if (typeof r === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r) && r > today) {
-    return `UNTIL ${new Date(`${r}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }).toUpperCase()}`;
-  }
-  return "YET";
 }
