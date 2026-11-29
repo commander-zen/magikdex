@@ -13,6 +13,7 @@ import { fetchLegendDeck, deleteLegend, upsertLegend, fetchDeckPartner, combined
 import { supabase } from "../lib/supabase.js";
 import { pendingStep, snoozeStep, exportPromptDue, markExportPrompted, clearBackupPrompts } from "../lib/backupState.js";
 import Icon from "../components/Icon.jsx";
+import { BREW, BREW_VARS } from "../theme/brewVars.js";
 import { isCustomLegend, legendToCard } from "../lib/rule0.js";
 
 // deck_card ids the user has curated (or that auto-tagging has already been
@@ -41,66 +42,6 @@ function markHealed(ids) {
 // The basic land for each colour. A colourless deck gets Wastes.
 const BASIC_FOR_COLOR = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest" };
 
-// Brew sub-screens are always dark — card art is designed against dark.
-// Teal on black (2026-11-11), the same palette as theme/tokens.js and the
-// Bracket Card site: near-black grounds, one teal accent, a dimmer teal
-// secondary.
-const BREW = {
-  base:    "#060a0a",
-  surface: "#0c1414",
-  text:    "#e9f3f1",
-  dim:     "#a2b8b5",
-  accent:  "#2bc4ae",
-  accent2: "#5fb3a6",
-  red:     "#ff8f85",
-  border:  "#223232",
-};
-
-// The brew-components were ported from Deck Stack, whose styles reference
-// CSS custom properties (--bg, --color-surface, --bevel-*, etc.) in
-// module-level style objects that can't call useTheme(). This bridge maps
-// every Deck Stack variable onto the fixed Brew dark palette at the
-// takeover root, so the ported components stay dark without per-file edits.
-const BREW_VARS = {
-  "--bg": BREW.base,
-  "--panel": BREW.surface,
-  "--panel2": BREW.surface,
-  "--text": BREW.text,
-  "--text2": BREW.dim,
-  "--muted": BREW.dim,
-  "--primary": BREW.accent,
-  "--secondary": BREW.accent2,
-  "--success": BREW.accent2,
-  "--danger": BREW.red,
-  "--active": BREW.accent,
-  "--color-bg": BREW.base,
-  "--color-surface": BREW.surface,
-  "--color-surface-raised": BREW.surface,
-  "--color-chrome": BREW.surface,
-  "--color-chrome-light": BREW.border,
-  "--color-chrome-mid": BREW.dim,
-  "--color-chrome-dark": BREW.border,
-  "--color-titlebar": BREW.accent,
-  "--color-titlebar-text": BREW.base,
-  "--color-text-primary": BREW.text,
-  "--color-text-secondary": BREW.dim,
-  "--color-text-chrome": BREW.text,
-  "--bevel-light": BREW.border,
-  "--bevel-dark": BREW.border,
-  "--bevel-inset-light": BREW.border,
-  "--bevel-inset-dark": BREW.border,
-  "--font-system": "'Atkinson Hyperlegible Next Variable', sans-serif",
-  "--font-size-base": "13px",
-  "--font-size-sm": "11px",
-  "--font-size-lg": "16px",
-  "--font-size-xl": "20px",
-  "--space-1": "4px",
-  "--space-2": "8px",
-  "--space-3": "12px",
-  "--space-4": "16px",
-  "--space-5": "24px",
-  "--space-6": "32px",
-};
 
 // Label used to recognize a Loki dev-seeded session for back-navigation targeting.
 const LOKI_SESSION_LABEL = "Loki, God of Mischief — oops all clones";

@@ -8,6 +8,10 @@ import { partnerVariant } from "../../lib/partners.js";
 import { faceRotation } from "../../lib/cardOrientation.js";
 import { bracketCardLink } from "../../lib/bracketCardLink.js";
 import Icon from "../../components/Icon.jsx";
+import { TYPE_ORDER, TYPE_LABEL, typeBucket, isMdfcLand } from "../../lib/deckTypes.js";
+import DeckStats from "../../components/DeckStats.jsx";
+import SampleHand from "../../components/SampleHand.jsx";
+import { deckShareLink } from "../../lib/deckShare.js";
 import CustomCardFace from "../../components/CustomCardFace.jsx";
 
 // One row of the export menu; the copy buttons and the Bracket Card site link share it.
@@ -81,42 +85,6 @@ function buildMoxfieldExport(cardTags, commanderName, { withTags = true } = {}) 
 // data hasn't resolved yet falls into an "Other" / "MV ?" tail so nothing
 // vanishes from the list mid-load.
 
-// Type bucketing. Rules are evaluated IN ORDER, so a multi-type card lands in
-// its primary bucket (Artifact Creature → Creatures, Enchantment Land → Lands).
-// TYPE_ORDER is the on-screen reading order (Moxfield-familiar; lands last) and
-// is the one knob to re-sequence groups without touching bucketing. NOTE: the
-// exact live Moxfield sub-order couldn't be extracted (SPA); this is the
-// standard type precedence — adjust to taste.
-const TYPE_RULES = [
-  [/\bCreature\b/,     "Creature"],
-  [/\bPlaneswalker\b/, "Planeswalker"],
-  [/\bBattle\b/,       "Battle"],
-  [/\bLand\b/,         "Land"],
-  [/\bInstant\b/,      "Instant"],
-  [/\bSorcery\b/,      "Sorcery"],
-  [/\bArtifact\b/,     "Artifact"],
-  [/\bEnchantment\b/,  "Enchantment"],
-];
-const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land", "Other"];
-const TYPE_LABEL = {
-  Creature: "CREATURES", Planeswalker: "PLANESWALKERS", Battle: "BATTLES",
-  Instant: "INSTANTS", Sorcery: "SORCERIES", Artifact: "ARTIFACTS",
-  Enchantment: "ENCHANTMENTS", Land: "LANDS", Other: "OTHER",
-};
-// Device UAT — group by the FRONT face, Moxfield-style. A printed type line
-// joins faces with "//" ("Instant // Land" for an MDFC like Malakir Rebirth),
-// and matching the whole string filed those under Lands. Moxfield files them by
-// their front face and instead annotates the lands header with how many are
-// playable as lands (see isMdfcLand / "including mdfc" below).
-function frontTypeLine(card) {
-  return (card?.type_line ?? "").split("//")[0];
-}
-function typeBucket(card) {
-  const t = frontTypeLine(card);
-  for (const [re, bucket] of TYPE_RULES) if (re.test(t)) return bucket;
-  return "Other";
-}
-
 // Cards you can legally run multiples of: basics, and "any number" cards like
 // Persistent Petitioners. Quantity is only a real lever for these in a singleton
 // format, so they're the only rows that get a stepper (device UAT — there was
@@ -127,15 +95,6 @@ function isStackable(card) {
   // "Basic Snow Land — Wastes" — count too.
   if (card.type_line?.includes("Basic") && card.type_line.includes("Land")) return true;
   return Boolean(card.oracle_text?.includes("A deck can have any number of cards named"));
-}
-
-// A card whose BACK face is a land while its front isn't — it files under its
-// front face's group but still counts toward the mana base ("38 including mdfc").
-function isMdfcLand(card) {
-  const t = card?.type_line ?? "";
-  if (!t.includes("//")) return false;
-  const [front, ...back] = t.split("//");
-  return !/\bLand\b/.test(front) && /\bLand\b/.test(back.join("//"));
 }
 
 // CMC / mana-value bucketing — 0..6 then a 7+ tail; unresolved cards last.
@@ -292,6 +251,9 @@ export default function ReviewScreen({
   // different jobs: a decklist to paste, and one that carries our WREC tags.
   // (The printed deck ID card moved out to its own app, deck-stats/.)
   const [exportMenu, setExportMenu] = useState(false);
+  // Sample hand overlay (deal 7 from the 99) and the share-link confirmation.
+  const [handOpen, setHandOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   // The "send to the Bracket Card site" link, built when the menu opens. It has to exist
   // BEFORE the tap: iOS blocks a new window opened after an await, so the
   // menu item is a plain link, not a button that builds one.
@@ -539,6 +501,25 @@ export default function ReviewScreen({
     }
     // Taking the deck elsewhere is the strongest signal that it matters to
     // them — Brew uses it to offer a backup. Last, so it never delays the copy.
+    onExported?.();
+  }
+
+  // A link anyone can open to see this deck read-only in Magikdex. Copy first
+  // (works everywhere), then the share sheet where the device has one.
+  async function handleShareLink() {
+    const url = await deckShareLink({
+      commanders: [commander?.name, partner?.name],
+      list: buildMoxfieldExport(cardTags, null, { withTags: false }),
+    });
+    try {
+      await navigator.clipboard?.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2400);
+    } catch { /* clipboard may be denied — the share sheet below still offers a path */ }
+    if (navigator.share) {
+      try { await navigator.share({ url, title: `${commander?.name ?? "Deck"} on Magikdex` }); }
+      catch { /* cancelled or unsupported — the link is already copied */ }
+    }
     onExported?.();
   }
 
@@ -1386,6 +1367,10 @@ export default function ReviewScreen({
             {/* The deck is the only board — no pile, no maybeboard (device UAT).
                 The view control rides on the DECKLIST header (accessory + panel);
                 only meaningful once the deck holds cards. */}
+            {/* Deck stats (curve, types, colors) — one row closed, above the list. */}
+            {live && totalCards > 0 && (
+              <DeckStats items={groups.decklist} cardData={cardData} />
+            )}
             {renderSection(browse ? "KEPT" : "DECKLIST", groups.decklist, "decklist",
               totalCards > 0 ? viewChip : null,
               totalCards > 0 && controlsOpen ? viewPanel : null)}
@@ -1607,6 +1592,26 @@ export default function ReviewScreen({
                 otherwise it resumes at the last card viewed (Brew keeps the
                 index). Same slot as the swipe screen's done; deck-with-cards
                 only. */}
+            {/* Middle: deal a sample opening hand from the 99. */}
+            {live && totalCards > 0 && (
+              <button
+                onClick={() => setHandOpen(true)}
+                aria-label="Sample hand — deal an opening 7"
+                style={{
+                  minHeight: 44,
+                  display: "flex", alignItems: "center",
+                  background: "transparent", border: "none",
+                  color: "var(--primary)",
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 12, letterSpacing: "0.08em",
+                  padding: "0 10px",
+                  cursor: "pointer",
+                  WebkitTapHighlightColor: "transparent",
+                }}
+              >
+                hand
+              </button>
+            )}
             {onHand && totalCards > 0 && (
               <button
                 onClick={() => onHand(
@@ -1854,6 +1859,21 @@ export default function ReviewScreen({
           separate site that grades the deck (its Bracket Card) and prints it
           as proxies. Tapping the backdrop dismisses — a chooser escapable only
           by choosing is a trap. */}
+      {handOpen && (
+        <SampleHand items={groups.decklist} cardData={cardData} onClose={() => setHandOpen(false)} />
+      )}
+
+      {linkCopied && (
+        <div role="status" style={{
+          position: "fixed", left: "50%", transform: "translateX(-50%)",
+          bottom: "calc(env(safe-area-inset-bottom) + 72px)", zIndex: 310,
+          background: "var(--panel)", border: "1px solid var(--primary)",
+          color: "var(--text)", padding: "10px 14px",
+          fontFamily: "'JetBrains Mono', monospace", fontSize: 12, letterSpacing: "0.06em",
+          whiteSpace: "nowrap",
+        }}>deck link copied</div>
+      )}
+
       {exportMenu && (
         <div
           onClick={() => setExportMenu(false)}
@@ -1874,6 +1894,7 @@ export default function ReviewScreen({
             }}
           >
             {[
+              ["share deck link", "link", handleShareLink],
               ["plain text", "content_copy", () => handleExport(false)],
               ["plain text + moxfield tags", "sell", () => handleExport(true)],
             ].map(([label, icon, run]) => (
