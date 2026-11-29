@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { getCardData, getCardDataBatch, getCardImage } from "../../lib/scryfall.js";
 import WrecBand, { WREC_CHIPS, LABEL_BY_TAG, WrecIcon, WREC_CHIP_COLORS } from "../../components/WrecBand.jsx";
 import PartnerPickerSheet from "../PartnerPickerSheet.jsx";
@@ -10,8 +10,8 @@ import { faceRotation } from "../../lib/cardOrientation.js";
 import { bracketCardLink } from "../../lib/bracketCardLink.js";
 import Icon from "../../components/Icon.jsx";
 import { TYPE_ORDER, TYPE_LABEL, typeBucket, isMdfcLand } from "../../lib/deckTypes.js";
-import DeckStats from "../../components/DeckStats.jsx";
-import { outsideIdentity } from "../../lib/deckStats.js";
+import { MiniCurve, StatsPanel } from "../../components/DeckStats.jsx";
+import { computeDeckStats, outsideIdentity } from "../../lib/deckStats.js";
 import CustomCardFace from "../../components/CustomCardFace.jsx";
 
 // One row of the export menu; the copy buttons and the Bracket Card site link share it.
@@ -250,6 +250,10 @@ export default function ReviewScreen({
   // card with no visible context is guesswork. undefined = not yet resolved,
   // null = name couldn't resolve (show "card data unavailable"), object = card.
   const [cardData, setCardData] = useState({});
+  const deckStats = useMemo(
+    () => computeDeckStats(groupByName(decklist), n => cardData[n]),
+    [decklist, cardData],
+  );
   const [copied, setCopied] = useState(false);
   // The share arrow used to fire one fixed export. Ben wanted the choice made
   // HERE, at the moment of exporting, because the destinations are genuinely
@@ -268,7 +272,11 @@ export default function ReviewScreen({
   // behind a one-line summary chip by default; tapping the chip discloses the
   // full band inline (not a new screen). Picking a category applies the filter
   // and re-collapses so the narrowed list is immediately visible.
-  const [wrecOpen, setWrecOpen] = useState(false);
+  // The deck bar (Ben, 2026-11-29): STATS, WREC and the group/sort view share
+  // ONE row above the list, like a segmented control. One panel opens at a
+  // time under the bar; tapping the open segment closes it.
+  const [barTab, setBarTab] = useState(null); // null | "stats" | "wrec" | "view"
+  const toggleBarTab = (tab) => setBarTab(t => (t === tab ? null : tab));
   // Device UAT — the (?) opens an in-app explainer of WREC (not a jump
   // straight to YouTube); the Command Zone video link sits at its bottom.
   const [wrecInfoOpen, setWrecInfoOpen] = useState(false);
@@ -662,66 +670,16 @@ export default function ReviewScreen({
             header instead of its own line, killing one of the pre-list bands.
             accessory = the compact chip (decklist only); panel = its expanded
             options, rendered just below the header when open. */}
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
-          borderBottom: "1px solid var(--bevel-dark)",
-          paddingBottom: 6,
-          marginBottom: 6,
-        }}>
-          {/* UAT batch 2, item 6 — the decklist header IS the WREC trigger now:
-              no DECKLIST label, no count (the list is right there), just WREC.
-              An active filter is still named beside it. Maybeboard (and the
-              non-live save flow) keep the plain text label. */}
-          {live && sectionKey === "decklist" ? (
-            <span style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
-              <button
-                onClick={() => setWrecOpen(o => !o)}
-                aria-label="WREC composition — show category counts"
-                aria-expanded={wrecOpen}
-                style={{
-                  minHeight: 44, minWidth: 0,
-                  display: "flex", alignItems: "center", gap: 4,
-                  background: "transparent", border: "none", padding: 0,
-                  // UAT batch 2, item 9 — section headers carry real H1 weight
-                  // (Zilla display serif), not paragraph-sized mono.
-                  fontFamily: "'Zilla Slab', serif",
-                  fontWeight: 700,
-                  fontSize: 17, letterSpacing: "0.08em",
-                  color: "var(--primary)",
-                  cursor: "pointer", WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                WREC
-                <Icon name={wrecOpen ? "expand_less" : "expand_more"} style={{ fontSize: 18, color: "var(--muted)" }} />
-                {wrecFilter && (
-                  <span style={{
-                    fontSize: 11, letterSpacing: "0.14em",
-                    color: "var(--muted)",
-                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                  }}>
-                    · {LABEL_BY_TAG[wrecFilter]}
-                  </span>
-                )}
-              </button>
-              {/* A (?) that opens the WREC explainer (device UAT — the video
-                  link lives inside that box, not a jump straight to YouTube). */}
-              <button
-                onClick={(e) => { e.stopPropagation(); setWrecInfoOpen(true); }}
-                aria-label="What is WREC?"
-                style={{
-                  width: 44, height: 44, flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  background: "transparent", border: "none", padding: 0,
-                  color: "var(--muted)", cursor: "pointer",
-                  WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                <Icon name="help" style={{ fontSize: 18 }} />
-              </button>
-            </span>
-          ) : (
+        {/* The live decklist's header is the deck bar above (STATS / WREC /
+            view in one row), so only the other boards keep a text header. */}
+        {!(live && sectionKey === "decklist") && (
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+            borderBottom: "1px solid var(--bevel-dark)",
+            paddingBottom: 6,
+            marginBottom: 6,
+          }}>
             <span style={{
-              // Same H1 weight as the WREC trigger (item 9) — one section rank.
               fontFamily: "'Zilla Slab', serif",
               fontWeight: 700,
               fontSize: 17, letterSpacing: "0.08em",
@@ -730,27 +688,7 @@ export default function ReviewScreen({
               {label} · {total}
               {wrecFilter && ` · ${LABEL_BY_TAG[wrecFilter]}`}
             </span>
-          )}
-          {accessory}
-        </div>
-        {/* Disclosed WREC band — opens right under its trigger, still the
-            filter door: tapping a category applies the filter, tapping the
-            active one clears. UAT batch 2, item 8 — the band STAYS OPEN after
-            a pick (it's a dashboard, not a menu); only the trigger closes it.
-            Zeros stay dimmed but tappable (a zero IS the gap → "add more"). */}
-        {live && sectionKey === "decklist" && wrecOpen && (
-          <div style={{ paddingBottom: 6 }}>
-            <WrecBand
-              counts={wrecCounts}
-              accent="var(--primary)"
-              muted="var(--muted)"
-              text="var(--text)"
-              activeTag={wrecFilter}
-              onTapTag={(tag) => {
-                setWrecFilter(f => (f === tag ? null : tag));
-                setAddMoreError(null);
-              }}
-            />
+            {accessory}
           </div>
         )}
         {panel}
@@ -1376,9 +1314,113 @@ export default function ReviewScreen({
             {/* The deck is the only board — no pile, no maybeboard (device UAT).
                 The view control rides on the DECKLIST header (accessory + panel);
                 only meaningful once the deck holds cards. */}
-            {/* Deck stats (curve, types, colors) — one row closed, above the list. */}
+            {/* The deck bar: one 44px row above the list in place of the old
+                STATS and WREC header rows (Ben, 2026-11-29, device UAT). Each
+                segment shows its live summary closed and opens its panel below. */}
             {live && totalCards > 0 && (
-              <DeckStats items={groups.decklist} cardData={cardData} />
+              <div style={{ marginBottom: 8 }}>
+                <div role="tablist" aria-label="Deck tools" style={{
+                  display: "flex",
+                  border: "1px solid var(--bevel-dark)",
+                }}>
+                  {[
+                    {
+                      tab: "stats", label: "Deck stats",
+                      body: (
+                        <>
+                          <MiniCurve curve={deckStats.curve} />
+                          <span>AVG {deckStats.avgMv.toFixed(1)}</span>
+                        </>
+                      ),
+                    },
+                    {
+                      tab: "wrec", label: "WREC roles",
+                      body: wrecFilter ? (
+                        <>
+                          <WrecIcon tag={wrecFilter} size={13} />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{LABEL_BY_TAG[wrecFilter]}</span>
+                        </>
+                      ) : <span>WREC</span>,
+                    },
+                    {
+                      tab: "view", label: "Group and sort",
+                      body: (
+                        <>
+                          <Icon name="tune" style={{ fontSize: 14, flexShrink: 0 }} />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{groupLabel}</span>
+                        </>
+                      ),
+                    },
+                  ].map(({ tab, label, body }, i) => {
+                    const active = barTab === tab;
+                    const flagged = tab === "wrec" && wrecFilter;
+                    return (
+                      <button
+                        key={tab}
+                        role="tab"
+                        aria-selected={active}
+                        aria-label={label}
+                        onClick={() => toggleBarTab(tab)}
+                        style={{
+                          flex: 1, minWidth: 0, minHeight: 44, padding: "0 6px",
+                          display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                          background: active ? "var(--panel)" : "transparent",
+                          border: "none",
+                          borderLeft: i ? "1px solid var(--bevel-dark)" : "none",
+                          boxShadow: active ? "inset 0 -2px 0 var(--primary)" : "none",
+                          color: active || flagged ? "var(--primary)" : "var(--text)",
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: 11, letterSpacing: "0.06em", whiteSpace: "nowrap",
+                          cursor: "pointer", WebkitTapHighlightColor: "transparent",
+                        }}
+                      >
+                        {body}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {barTab === "stats" && <StatsPanel stats={deckStats} />}
+
+                {barTab === "wrec" && (
+                  <div style={{ padding: "8px 0 4px" }}>
+                    <div style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between",
+                      fontFamily: "'JetBrains Mono', monospace",
+                      fontSize: 9, letterSpacing: "0.1em", color: "var(--muted)",
+                    }}>
+                      <span>{wrecFilter ? "TAP AGAIN TO SHOW ALL CARDS" : "TAP A ROLE TO FILTER THE LIST"}</span>
+                      {/* The WREC explainer, with the video link at its bottom. */}
+                      <button
+                        onClick={() => setWrecInfoOpen(true)}
+                        aria-label="What is WREC?"
+                        style={{
+                          width: 44, height: 32, marginRight: -12,
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          background: "transparent", border: "none", padding: 0,
+                          color: "var(--muted)", cursor: "pointer",
+                          WebkitTapHighlightColor: "transparent",
+                        }}
+                      >
+                        <Icon name="help" style={{ fontSize: 16 }} />
+                      </button>
+                    </div>
+                    <WrecBand
+                      counts={wrecCounts}
+                      accent="var(--primary)"
+                      muted="var(--muted)"
+                      text="var(--text)"
+                      activeTag={wrecFilter}
+                      onTapTag={(tag) => {
+                        setWrecFilter(f => (f === tag ? null : tag));
+                        setAddMoreError(null);
+                      }}
+                    />
+                  </div>
+                )}
+
+                {barTab === "view" && <div style={{ paddingTop: 10 }}>{viewPanel}</div>}
+              </div>
             )}
             {/* Off-color banner: counts the cards the commander's colours
                 don't cover, and narrows the list to them on tap. */}
@@ -1407,8 +1449,8 @@ export default function ReviewScreen({
               </button>
             )}
             {renderSection(browse ? "KEPT" : "DECKLIST", groups.decklist, "decklist",
-              totalCards > 0 ? viewChip : null,
-              totalCards > 0 && controlsOpen ? viewPanel : null)}
+              !live && totalCards > 0 ? viewChip : null,
+              !live && totalCards > 0 && controlsOpen ? viewPanel : null)}
           </>
         )}
 
