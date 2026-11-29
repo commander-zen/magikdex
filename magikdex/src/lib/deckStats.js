@@ -132,3 +132,11 @@ export function computeDeckStats(items, cardOf) {
     colors,
   };
 }
+
+// True when a card can't go in a deck with this colour identity: some colour in
+// the card's own identity isn't in the commander's. Unknown cards (not loaded
+// yet, or unresolvable) are never flagged, so nothing gets marked by mistake.
+export function outsideIdentity(card, identity) {
+  if (!card || !Array.isArray(identity) || !Array.isArray(card.color_identity)) return false;
+  return card.color_identity.some(c => !identity.includes(c));
+}

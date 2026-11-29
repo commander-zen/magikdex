@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { getCardData, getCardDataBatch, getCardImage } from "../../lib/scryfall.js";
 import WrecBand, { WREC_CHIPS, LABEL_BY_TAG, WrecIcon, WREC_CHIP_COLORS } from "../../components/WrecBand.jsx";
 import PartnerPickerSheet from "../PartnerPickerSheet.jsx";
+import ChangeCommanderSheet from "../ChangeCommanderSheet.jsx";
 import FlipCard from "../FlipCard.jsx";
 import { CARD_CONTROL_STYLE } from "../cardControls.js";
 import { partnerVariant } from "../../lib/partners.js";
@@ -10,8 +11,7 @@ import { bracketCardLink } from "../../lib/bracketCardLink.js";
 import Icon from "../../components/Icon.jsx";
 import { TYPE_ORDER, TYPE_LABEL, typeBucket, isMdfcLand } from "../../lib/deckTypes.js";
 import DeckStats from "../../components/DeckStats.jsx";
-import SampleHand from "../../components/SampleHand.jsx";
-import { deckShareLink } from "../../lib/deckShare.js";
+import { outsideIdentity } from "../../lib/deckStats.js";
 import CustomCardFace from "../../components/CustomCardFace.jsx";
 
 // One row of the export menu; the copy buttons and the Bracket Card site link share it.
@@ -228,6 +228,11 @@ export default function ReviewScreen({
   // The deck's second commander (or null), and the setter that writes it.
   partner = null,
   onSetPartner,
+  // The deck's colour identity (both commanders' when partnered), and the
+  // handler that swaps the commander for another card. Cards outside the
+  // identity are marked in the list, never removed for the user.
+  colorIdentity = null,
+  onChangeCommander,
   anchorCard = null,
 }) {
   const [commanderName, setCommanderName] = useState("");
@@ -251,9 +256,6 @@ export default function ReviewScreen({
   // different jobs: a decklist to paste, and one that carries our WREC tags.
   // (The printed deck ID card moved out to its own app, deck-stats/.)
   const [exportMenu, setExportMenu] = useState(false);
-  // Sample hand overlay (deal 7 from the 99) and the share-link confirmation.
-  const [handOpen, setHandOpen] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
   // The "send to the Bracket Card site" link, built when the menu opens. It has to exist
   // BEFORE the tap: iOS blocks a new window opened after an await, so the
   // menu item is a plain link, not a button that builds one.
@@ -365,6 +367,10 @@ export default function ReviewScreen({
   // commanderFull) because whether to OFFER a partner at all depends on the
   // commander's oracle text — the affordance can't wait for a tap.
   const [partnerOpen, setPartnerOpen] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  // Narrows the list to the cards outside the commander's colours, from the
+  // banner that counts them (after a commander change, most often).
+  const [offColorOnly, setOffColorOnly] = useState(false);
   const [commanderCard, setCommanderCard] = useState(null);
   const [commanderFull, setCommanderFull] = useState(null);
 
@@ -504,25 +510,6 @@ export default function ReviewScreen({
     onExported?.();
   }
 
-  // A link anyone can open to see this deck read-only in Magikdex. Copy first
-  // (works everywhere), then the share sheet where the device has one.
-  async function handleShareLink() {
-    const url = await deckShareLink({
-      commanders: [commander?.name, partner?.name],
-      list: buildMoxfieldExport(cardTags, null, { withTags: false }),
-    });
-    try {
-      await navigator.clipboard?.writeText(url);
-      setLinkCopied(true);
-      setTimeout(() => setLinkCopied(false), 2400);
-    } catch { /* clipboard may be denied — the share sheet below still offers a path */ }
-    if (navigator.share) {
-      try { await navigator.share({ url, title: `${commander?.name ?? "Deck"} on Magikdex` }); }
-      catch { /* cancelled or unsupported — the link is already copied */ }
-    }
-    onExported?.();
-  }
-
   // Build the Bracket Card site link each time the menu opens, from the deck as it is
   // now. The commander and partner travel as their own fields (the Bracket Card site
   // asks for them separately), so the list is the 98/99 without a header.
@@ -541,6 +528,11 @@ export default function ReviewScreen({
   const groups = {
     decklist: groupByName(decklist),
   };
+  const isOffColor = (name) => live && outsideIdentity(cardData[name], colorIdentity);
+  const offColorCount = groups.decklist.reduce(
+    (n, c) => n + (isOffColor(c.name) ? c.quantity : 0), 0);
+  // The filter only means something while there's something to show.
+  const showOffColorOnly = offColorOnly && offColorCount > 0;
 
   // The decklist flattened in its current display order (group + sort) — the
   // order the review/flip carousel walks. Device UAT: tapping a row opens that
@@ -648,10 +640,13 @@ export default function ReviewScreen({
     // An active WREC filter narrows each section to that category's cards;
     // the header count follows the filtered view so it reads as an answer
     // ("DECKLIST · 4" = four ramp cards) rather than the unfiltered total.
-    const items = wrecFilter
+    const wrecItems = wrecFilter
       ? allItems.filter(({ name }) =>
           (cardTags?.[`${sectionKey}:${name}`]?.tags ?? []).includes(wrecFilter))
       : allItems;
+    const items = showOffColorOnly && sectionKey === "decklist"
+      ? wrecItems.filter(({ name }) => isOffColor(name))
+      : wrecItems;
     const total = items.reduce((n, c) => n + c.quantity, 0);
     // Change 6 — split the section into ordered groups per the view control.
     // The row body below is unchanged; it just iterates a group's items now.
@@ -897,6 +892,20 @@ export default function ReviewScreen({
                     whiteSpace: "nowrap",
                   }}>{name}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                    {/* Outside the commander's colours — kept, but flagged so
+                        it's easy to find and cut. */}
+                    {isOffColor(name) && (
+                      <span
+                        title="Outside the commander's colors"
+                        style={{
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: 9, letterSpacing: "0.08em",
+                          color: "var(--danger)",
+                          border: "1px solid var(--danger)",
+                          padding: "2px 4px", whiteSpace: "nowrap",
+                        }}
+                      >OFF-COLOR</span>
+                    )}
                     {/* Vault spec §4 — collapsed tags are icon CHIPS (icon =
                         exact category, color = family), replacing the anonymous
                         dots that read as noise without a legend. Max two + a +N
@@ -1371,6 +1380,32 @@ export default function ReviewScreen({
             {live && totalCards > 0 && (
               <DeckStats items={groups.decklist} cardData={cardData} />
             )}
+            {/* Off-color banner: counts the cards the commander's colours
+                don't cover, and narrows the list to them on tap. */}
+            {live && offColorCount > 0 && (
+              <button
+                onClick={() => setOffColorOnly(v => !v)}
+                aria-pressed={showOffColorOnly}
+                style={{
+                  width: "100%", minHeight: 44, marginBottom: 6,
+                  display: "flex", alignItems: "center", gap: 8,
+                  padding: "6px 10px",
+                  background: "transparent",
+                  border: "1px solid var(--danger)",
+                  color: "var(--danger)",
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 11, letterSpacing: "0.06em", textAlign: "left",
+                  cursor: "pointer", WebkitTapHighlightColor: "transparent",
+                }}
+              >
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  {offColorCount} CARD{offColorCount === 1 ? "" : "S"} OUTSIDE YOUR COMMANDER'S COLORS
+                </span>
+                <span style={{ flexShrink: 0, textDecoration: "underline" }}>
+                  {showOffColorOnly ? "show all" : "show them"}
+                </span>
+              </button>
+            )}
             {renderSection(browse ? "KEPT" : "DECKLIST", groups.decklist, "decklist",
               totalCards > 0 ? viewChip : null,
               totalCards > 0 && controlsOpen ? viewPanel : null)}
@@ -1592,26 +1627,6 @@ export default function ReviewScreen({
                 otherwise it resumes at the last card viewed (Brew keeps the
                 index). Same slot as the swipe screen's done; deck-with-cards
                 only. */}
-            {/* Middle: deal a sample opening hand from the 99. */}
-            {live && totalCards > 0 && (
-              <button
-                onClick={() => setHandOpen(true)}
-                aria-label="Sample hand — deal an opening 7"
-                style={{
-                  minHeight: 44,
-                  display: "flex", alignItems: "center",
-                  background: "transparent", border: "none",
-                  color: "var(--primary)",
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: 12, letterSpacing: "0.08em",
-                  padding: "0 10px",
-                  cursor: "pointer",
-                  WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                hand
-              </button>
-            )}
             {onHand && totalCards > 0 && (
               <button
                 onClick={() => onHand(
@@ -1650,6 +1665,18 @@ export default function ReviewScreen({
           current={partner}
           onSelect={async card => { await onSetPartner(card); setPartnerOpen(false); }}
           onClose={() => setPartnerOpen(false)}
+        />
+      )}
+
+      {live && onChangeCommander && (
+        <ChangeCommanderSheet
+          open={changeOpen}
+          currentName={commander?.name}
+          partner={partner}
+          items={groups.decklist}
+          cardData={cardData}
+          onConfirm={onChangeCommander}
+          onClose={() => setChangeOpen(false)}
         />
       )}
 
@@ -1724,6 +1751,27 @@ export default function ReviewScreen({
             }}>
               {commanderFull === undefined ? "couldn't load the card" : "loading…"}
             </div>
+          )}
+          {/* Change commander lives here, on the card you just opened: the
+              deck header has no room left on a phone. */}
+          {live && onChangeCommander && (
+            <button
+              onClick={e => { e.stopPropagation(); setShowCommander(false); setChangeOpen(true); }}
+              style={{
+                position: "absolute", left: "50%", transform: "translateX(-50%)",
+                bottom: "calc(env(safe-area-inset-bottom) + 20px)",
+                minHeight: 44, padding: "0 18px",
+                display: "flex", alignItems: "center", gap: 6,
+                background: "var(--bg)", border: "1px solid var(--primary)",
+                color: "var(--primary)",
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 12, letterSpacing: "0.08em", whiteSpace: "nowrap",
+                cursor: "pointer", WebkitTapHighlightColor: "transparent",
+              }}
+            >
+              <Icon name="swap_horiz" style={{ fontSize: 16 }} />
+              CHANGE COMMANDER
+            </button>
           )}
         </div>
       )}
@@ -1859,21 +1907,6 @@ export default function ReviewScreen({
           separate site that grades the deck (its Bracket Card) and prints it
           as proxies. Tapping the backdrop dismisses — a chooser escapable only
           by choosing is a trap. */}
-      {handOpen && (
-        <SampleHand items={groups.decklist} cardData={cardData} onClose={() => setHandOpen(false)} />
-      )}
-
-      {linkCopied && (
-        <div role="status" style={{
-          position: "fixed", left: "50%", transform: "translateX(-50%)",
-          bottom: "calc(env(safe-area-inset-bottom) + 72px)", zIndex: 310,
-          background: "var(--panel)", border: "1px solid var(--primary)",
-          color: "var(--text)", padding: "10px 14px",
-          fontFamily: "'JetBrains Mono', monospace", fontSize: 12, letterSpacing: "0.06em",
-          whiteSpace: "nowrap",
-        }}>deck link copied</div>
-      )}
-
       {exportMenu && (
         <div
           onClick={() => setExportMenu(false)}
@@ -1894,7 +1927,6 @@ export default function ReviewScreen({
             }}
           >
             {[
-              ["share deck link", "link", handleShareLink],
               ["plain text", "content_copy", () => handleExport(false)],
               ["plain text + moxfield tags", "sell", () => handleExport(true)],
             ].map(([label, icon, run]) => (

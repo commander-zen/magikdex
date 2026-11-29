@@ -4,8 +4,6 @@ import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import AboutSheet from "./components/AboutSheet";
 import Brew from "./pages/Brew";
-import SharedDeck from "./pages/SharedDeck.jsx";
-import { hasSharedDeck, readSharedDeck } from "./lib/deckShare.js";
 import { supabase } from "./lib/supabase.js";
 
 // Two root screens side by side on one sliding track: Landing (search-to-swipe,
@@ -68,29 +66,6 @@ export default function App() {
   // session still resumes over it.
   const [screen, setScreen] = useState("landing");
   const [aboutOpen, setAboutOpen] = useState(false);
-  // A deck opened from a Magikdex share link (#deck=…), shown read-only over
-  // the app until the viewer closes it (Ben, 2026-11-29).
-  const [sharedDeck, setSharedDeck] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const read = () => {
-      if (!hasSharedDeck(window.location.hash)) return;
-      readSharedDeck(window.location.hash).then(deck => {
-        if (!cancelled) setSharedDeck(deck);
-      });
-    };
-    read();
-    window.addEventListener("hashchange", read);
-    return () => { cancelled = true; window.removeEventListener("hashchange", read); };
-  }, []);
-
-  function closeSharedDeck() {
-    // Drop the fragment so a reload opens the app, not the shared deck again.
-    try { history.replaceState(null, "", window.location.pathname + window.location.search); }
-    catch { /* best-effort */ }
-    setSharedDeck(null);
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -128,6 +103,17 @@ export default function App() {
     const sess = { legend, deckId: deck?.id ?? null, startView: opts?.startView ?? null };
     saveActiveSession(sess);
     setBrewSession(sess);
+  }
+
+  // A commander change re-points the deck at a different legend, so the
+  // session restarts on it: Brew is remounted (its init only runs on a fresh
+  // mount) and opens straight onto the deck view.
+  const [brewMount, setBrewMount] = useState(0);
+  function handleCommanderChanged(legend, deckId) {
+    const sess = { legend, deckId, startView: "review" };
+    saveActiveSession(sess);
+    setBrewSession(sess);
+    setBrewMount(n => n + 1);
   }
 
   // One exit for both takeovers — a browse that saved its kept cards as a deck
@@ -196,15 +182,15 @@ export default function App() {
       {(brewSession || browsing) && (
         <div className="takeover-in" style={{ position: "fixed", inset: 0, zIndex: 100 }}>
           <Brew
+            key={brewMount}
             session={brewSession}
             browse={Boolean(browsing) && !brewSession}
             initialQuery={browsing?.query ?? ""}
             onSessionDone={handleBrewSessionDone}
+            onCommanderChanged={handleCommanderChanged}
           />
         </div>
       )}
-
-      {sharedDeck && <SharedDeck deck={sharedDeck} onClose={closeSharedDeck} />}
 
       <AboutSheet open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </div>

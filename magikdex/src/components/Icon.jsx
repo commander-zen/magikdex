@@ -1,7 +1,7 @@
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   ExternalLink, CircleHelp, CirclePlay, Hourglass, Info, Layers, ArrowLeftRight, Move, Pencil, Plus, RefreshCw, Search,
-  Settings, Share, SlidersHorizontal, Pointer, Trash2, X, Shuffle, Link,
+  Settings, Share, SlidersHorizontal, Pointer, Trash2, X,
 } from "lucide-react";
 
 // Lucide icons (2026-11-11, the shared Bracket Card look) behind the names the
@@ -29,14 +29,12 @@ const ICONS = {
   help: CircleHelp,
   hourglass_empty: Hourglass,
   info: Info,
-  link: Link,
   ios_share: Share,
   open_in_new: ExternalLink,
   open_with: Move,
   play_circle: CirclePlay,
   search: Search,
   settings: Settings,
-  shuffle: Shuffle,
   style: Layers,
   swap_horiz: ArrowLeftRight,
   swipe: Pointer,
