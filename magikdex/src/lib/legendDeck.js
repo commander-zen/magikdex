@@ -1,4 +1,5 @@
 import { supabase } from "./supabase.js";
+import { getCardImage } from "./scryfall.js";
 
 // A deck's total = the MAINBOARD's card quantities + 1 for the commander
 // (the commander itself is never written to deck_cards). UAT 2026-07-14 — the
@@ -170,4 +171,76 @@ export async function fetchDeckPartner(deckId) {
 // legal white card and offer illegal ones.
 export function combinedColorIdentity(primary, partner) {
   return [...new Set([...(primary ?? []), ...(partner ?? [])])];
+}
+
+// Swap a deck's commander for another card, keeping every card in the deck
+// (Ben, 2026-11-29). The deck row itself never moves, so its cards, tags,
+// name and bracket data all stay put; only which legend it hangs off changes.
+//
+// - The new commander gets its own legends row (or reuses one the user already
+//   has, e.g. a card they'd used as a partner). One deck per legend still
+//   holds, so a commander that already leads another of their decks is
+//   refused with a plain message rather than merging two decks.
+// - The partner is cleared: a partner pairing belongs to the OLD commander's
+//   mechanic and may not be legal with the new one.
+// - If the new commander was in the deck's list, that row goes, because a
+//   commander is never also a deck_cards row (deckTotal adds it back as +1).
+// - The old commander's legends row is removed when nothing points at it any
+//   more, so it doesn't linger in the Box as an empty legend. A rule 0
+//   (custom) legend is kept, because it holds card text the user typed.
+//
+// Cards outside the new commander's colour identity are NOT touched here; the
+// deck view marks them so the user decides what to cut.
+//
+// Returns the new legends row.
+export async function changeDeckCommander({ oldLegend, deckId, card }) {
+  if (!deckId || !card?.name) throw new Error("no deck to change");
+  if (card.name === oldLegend?.name) throw new Error(`${card.name} is already the commander`);
+
+  // Refuse before writing anything if this card already leads another deck.
+  const { data: existing } = await supabase
+    .from("legends")
+    .select("id, decks!decks_legend_id_fkey(id)")
+    .eq("name", card.name)
+    .maybeSingle();
+  const existingDeck = resolveLegendDeck(existing?.decks);
+  if (existingDeck && existingDeck.id !== deckId) {
+    throw new Error(`you already have a deck for ${card.name}`);
+  }
+
+  const front = card.card_faces?.[0];
+  const legend = await upsertLegend({
+    name: card.name,
+    scryfall_id: card.id ?? null,
+    image_uri: getCardImage(card, "art_crop"),
+    type_line: card.type_line ?? null,
+    oracle_text: card.oracle_text ?? front?.oracle_text ?? null,
+    mana_cost: card.mana_cost ?? front?.mana_cost ?? null,
+    color_identity: card.color_identity ?? [],
+  });
+
+  const { error: deckError } = await supabase
+    .from("decks")
+    .update({ legend_id: legend.id, legend: card.name, partner_legend_id: null })
+    .eq("id", deckId);
+  if (deckError) {
+    if (deckError.code === "23505") throw new Error(`you already have a deck for ${card.name}`);
+    throw deckError;
+  }
+
+  // Best-effort from here: the commander has already changed.
+  await supabase.from("deck_cards").delete().eq("deck_id", deckId).eq("card_name", card.name);
+
+  if (oldLegend?.id && oldLegend.id !== legend.id && !oldLegend.custom) {
+    const { data: refs } = await supabase
+      .from("decks")
+      .select("id")
+      .or(`legend_id.eq.${oldLegend.id},partner_legend_id.eq.${oldLegend.id}`)
+      .limit(1);
+    if (Array.isArray(refs) && refs.length === 0) {
+      await supabase.from("legends").delete().eq("id", oldLegend.id);
+    }
+  }
+
+  return { ...legend, color_identity: card.color_identity ?? legend.color_identity ?? [] };
 }

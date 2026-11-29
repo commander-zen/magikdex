@@ -9,7 +9,7 @@ import ReviewScreen from "../brew-components/screens/ReviewScreen.jsx";
 import { fetchFirstPageForSwipe, fetchContinuationPage, fetchCardIdentity, getCardImage, fetchBrewStack, fetchTagStack, getCardDataBatch } from "../lib/scryfall.js";
 import { getBrewDefaults } from "../lib/brewDefaults.js";
 import { tagCard, untagCard, fetchDeckCardsWithTags, autoWrecTags, applyAutoTags, WREC_TO_OTAGS } from "../lib/deckTags.js";
-import { fetchLegendDeck, deleteLegend, upsertLegend, fetchDeckPartner, combinedColorIdentity } from "../lib/legendDeck.js";
+import { fetchLegendDeck, deleteLegend, upsertLegend, fetchDeckPartner, combinedColorIdentity, changeDeckCommander } from "../lib/legendDeck.js";
 import { supabase } from "../lib/supabase.js";
 import { pendingStep, snoozeStep, exportPromptDue, markExportPrompted, clearBackupPrompts } from "../lib/backupState.js";
 import Icon from "../components/Icon.jsx";
@@ -356,7 +356,7 @@ function buildCardRows(deckId, boards) {
   return rows;
 }
 
-export default function Brew({ session, browse = false, initialQuery = "", onSessionDone, resetSignal }) {
+export default function Brew({ session, browse = false, initialQuery = "", onSessionDone, onCommanderChanged, resetSignal }) {
   const { theme } = useTheme();
   // shell | modes | search | swipe | review
   // Browse (no legend, launched from the Box's wordmark search) opens ON the
@@ -1042,6 +1042,18 @@ export default function Brew({ session, browse = false, initialQuery = "", onSes
     setLegendColorIdentity(
       combinedColorIdentity(primaryIdentityRef.current, partnerLegend?.color_identity),
     );
+  }
+
+  // Swap this deck's commander for another card (Ben, 2026-11-29). Every card
+  // stays; the deck view marks the ones outside the new colours. The saved
+  // swipe queue belonged to the old commander's colours, so it's dropped, and
+  // the session restarts on the new legend (App remounts Brew), landing back
+  // on the deck view. Throws on failure so the sheet can show the message.
+  async function handleChangeCommander(card) {
+    if (!attachDeckId || !session?.legend) throw new Error("no deck to change");
+    const legend = await changeDeckCommander({ oldLegend: session.legend, deckId: attachDeckId, card });
+    try { localStorage.removeItem(brewSessionKey(session.legend.id)); } catch { /* best-effort */ }
+    onCommanderChanged?.(legend, attachDeckId);
   }
 
   // Device UAT — basics had NO way in. The lands door deals NONBASICS only (by
@@ -1793,6 +1805,8 @@ export default function Brew({ session, browse = false, initialQuery = "", onSes
             onAddBasics={session ? addBasics : undefined}
             partner={partner}
             onSetPartner={session ? handleSetPartner : undefined}
+            colorIdentity={session ? legendColorIdentity : null}
+            onChangeCommander={session && onCommanderChanged ? handleChangeCommander : undefined}
             anchorCard={anchorCard}
           />
         )}

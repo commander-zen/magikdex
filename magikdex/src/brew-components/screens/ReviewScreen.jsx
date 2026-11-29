@@ -2,12 +2,16 @@ import { useState, useEffect, useRef } from "react";
 import { getCardData, getCardDataBatch, getCardImage } from "../../lib/scryfall.js";
 import WrecBand, { WREC_CHIPS, LABEL_BY_TAG, WrecIcon, WREC_CHIP_COLORS } from "../../components/WrecBand.jsx";
 import PartnerPickerSheet from "../PartnerPickerSheet.jsx";
+import ChangeCommanderSheet from "../ChangeCommanderSheet.jsx";
 import FlipCard from "../FlipCard.jsx";
 import { CARD_CONTROL_STYLE } from "../cardControls.js";
 import { partnerVariant } from "../../lib/partners.js";
 import { faceRotation } from "../../lib/cardOrientation.js";
 import { bracketCardLink } from "../../lib/bracketCardLink.js";
 import Icon from "../../components/Icon.jsx";
+import { TYPE_ORDER, TYPE_LABEL, typeBucket, isMdfcLand } from "../../lib/deckTypes.js";
+import DeckStats from "../../components/DeckStats.jsx";
+import { outsideIdentity } from "../../lib/deckStats.js";
 import CustomCardFace from "../../components/CustomCardFace.jsx";
 
 // One row of the export menu; the copy buttons and the Bracket Card site link share it.
@@ -81,42 +85,6 @@ function buildMoxfieldExport(cardTags, commanderName, { withTags = true } = {}) 
 // data hasn't resolved yet falls into an "Other" / "MV ?" tail so nothing
 // vanishes from the list mid-load.
 
-// Type bucketing. Rules are evaluated IN ORDER, so a multi-type card lands in
-// its primary bucket (Artifact Creature → Creatures, Enchantment Land → Lands).
-// TYPE_ORDER is the on-screen reading order (Moxfield-familiar; lands last) and
-// is the one knob to re-sequence groups without touching bucketing. NOTE: the
-// exact live Moxfield sub-order couldn't be extracted (SPA); this is the
-// standard type precedence — adjust to taste.
-const TYPE_RULES = [
-  [/\bCreature\b/,     "Creature"],
-  [/\bPlaneswalker\b/, "Planeswalker"],
-  [/\bBattle\b/,       "Battle"],
-  [/\bLand\b/,         "Land"],
-  [/\bInstant\b/,      "Instant"],
-  [/\bSorcery\b/,      "Sorcery"],
-  [/\bArtifact\b/,     "Artifact"],
-  [/\bEnchantment\b/,  "Enchantment"],
-];
-const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land", "Other"];
-const TYPE_LABEL = {
-  Creature: "CREATURES", Planeswalker: "PLANESWALKERS", Battle: "BATTLES",
-  Instant: "INSTANTS", Sorcery: "SORCERIES", Artifact: "ARTIFACTS",
-  Enchantment: "ENCHANTMENTS", Land: "LANDS", Other: "OTHER",
-};
-// Device UAT — group by the FRONT face, Moxfield-style. A printed type line
-// joins faces with "//" ("Instant // Land" for an MDFC like Malakir Rebirth),
-// and matching the whole string filed those under Lands. Moxfield files them by
-// their front face and instead annotates the lands header with how many are
-// playable as lands (see isMdfcLand / "including mdfc" below).
-function frontTypeLine(card) {
-  return (card?.type_line ?? "").split("//")[0];
-}
-function typeBucket(card) {
-  const t = frontTypeLine(card);
-  for (const [re, bucket] of TYPE_RULES) if (re.test(t)) return bucket;
-  return "Other";
-}
-
 // Cards you can legally run multiples of: basics, and "any number" cards like
 // Persistent Petitioners. Quantity is only a real lever for these in a singleton
 // format, so they're the only rows that get a stepper (device UAT — there was
@@ -127,15 +95,6 @@ function isStackable(card) {
   // "Basic Snow Land — Wastes" — count too.
   if (card.type_line?.includes("Basic") && card.type_line.includes("Land")) return true;
   return Boolean(card.oracle_text?.includes("A deck can have any number of cards named"));
-}
-
-// A card whose BACK face is a land while its front isn't — it files under its
-// front face's group but still counts toward the mana base ("38 including mdfc").
-function isMdfcLand(card) {
-  const t = card?.type_line ?? "";
-  if (!t.includes("//")) return false;
-  const [front, ...back] = t.split("//");
-  return !/\bLand\b/.test(front) && /\bLand\b/.test(back.join("//"));
 }
 
 // CMC / mana-value bucketing — 0..6 then a 7+ tail; unresolved cards last.
@@ -269,6 +228,11 @@ export default function ReviewScreen({
   // The deck's second commander (or null), and the setter that writes it.
   partner = null,
   onSetPartner,
+  // The deck's colour identity (both commanders' when partnered), and the
+  // handler that swaps the commander for another card. Cards outside the
+  // identity are marked in the list, never removed for the user.
+  colorIdentity = null,
+  onChangeCommander,
   anchorCard = null,
 }) {
   const [commanderName, setCommanderName] = useState("");
@@ -403,6 +367,10 @@ export default function ReviewScreen({
   // commanderFull) because whether to OFFER a partner at all depends on the
   // commander's oracle text — the affordance can't wait for a tap.
   const [partnerOpen, setPartnerOpen] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  // Narrows the list to the cards outside the commander's colours, from the
+  // banner that counts them (after a commander change, most often).
+  const [offColorOnly, setOffColorOnly] = useState(false);
   const [commanderCard, setCommanderCard] = useState(null);
   const [commanderFull, setCommanderFull] = useState(null);
 
@@ -560,6 +528,11 @@ export default function ReviewScreen({
   const groups = {
     decklist: groupByName(decklist),
   };
+  const isOffColor = (name) => live && outsideIdentity(cardData[name], colorIdentity);
+  const offColorCount = groups.decklist.reduce(
+    (n, c) => n + (isOffColor(c.name) ? c.quantity : 0), 0);
+  // The filter only means something while there's something to show.
+  const showOffColorOnly = offColorOnly && offColorCount > 0;
 
   // The decklist flattened in its current display order (group + sort) — the
   // order the review/flip carousel walks. Device UAT: tapping a row opens that
@@ -667,10 +640,13 @@ export default function ReviewScreen({
     // An active WREC filter narrows each section to that category's cards;
     // the header count follows the filtered view so it reads as an answer
     // ("DECKLIST · 4" = four ramp cards) rather than the unfiltered total.
-    const items = wrecFilter
+    const wrecItems = wrecFilter
       ? allItems.filter(({ name }) =>
           (cardTags?.[`${sectionKey}:${name}`]?.tags ?? []).includes(wrecFilter))
       : allItems;
+    const items = showOffColorOnly && sectionKey === "decklist"
+      ? wrecItems.filter(({ name }) => isOffColor(name))
+      : wrecItems;
     const total = items.reduce((n, c) => n + c.quantity, 0);
     // Change 6 — split the section into ordered groups per the view control.
     // The row body below is unchanged; it just iterates a group's items now.
@@ -916,6 +892,20 @@ export default function ReviewScreen({
                     whiteSpace: "nowrap",
                   }}>{name}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                    {/* Outside the commander's colours — kept, but flagged so
+                        it's easy to find and cut. */}
+                    {isOffColor(name) && (
+                      <span
+                        title="Outside the commander's colors"
+                        style={{
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: 9, letterSpacing: "0.08em",
+                          color: "var(--danger)",
+                          border: "1px solid var(--danger)",
+                          padding: "2px 4px", whiteSpace: "nowrap",
+                        }}
+                      >OFF-COLOR</span>
+                    )}
                     {/* Vault spec §4 — collapsed tags are icon CHIPS (icon =
                         exact category, color = family), replacing the anonymous
                         dots that read as noise without a legend. Max two + a +N
@@ -1386,6 +1376,36 @@ export default function ReviewScreen({
             {/* The deck is the only board — no pile, no maybeboard (device UAT).
                 The view control rides on the DECKLIST header (accessory + panel);
                 only meaningful once the deck holds cards. */}
+            {/* Deck stats (curve, types, colors) — one row closed, above the list. */}
+            {live && totalCards > 0 && (
+              <DeckStats items={groups.decklist} cardData={cardData} />
+            )}
+            {/* Off-color banner: counts the cards the commander's colours
+                don't cover, and narrows the list to them on tap. */}
+            {live && offColorCount > 0 && (
+              <button
+                onClick={() => setOffColorOnly(v => !v)}
+                aria-pressed={showOffColorOnly}
+                style={{
+                  width: "100%", minHeight: 44, marginBottom: 6,
+                  display: "flex", alignItems: "center", gap: 8,
+                  padding: "6px 10px",
+                  background: "transparent",
+                  border: "1px solid var(--danger)",
+                  color: "var(--danger)",
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 11, letterSpacing: "0.06em", textAlign: "left",
+                  cursor: "pointer", WebkitTapHighlightColor: "transparent",
+                }}
+              >
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  {offColorCount} CARD{offColorCount === 1 ? "" : "S"} OUTSIDE YOUR COMMANDER'S COLORS
+                </span>
+                <span style={{ flexShrink: 0, textDecoration: "underline" }}>
+                  {showOffColorOnly ? "show all" : "show them"}
+                </span>
+              </button>
+            )}
             {renderSection(browse ? "KEPT" : "DECKLIST", groups.decklist, "decklist",
               totalCards > 0 ? viewChip : null,
               totalCards > 0 && controlsOpen ? viewPanel : null)}
@@ -1648,6 +1668,18 @@ export default function ReviewScreen({
         />
       )}
 
+      {live && onChangeCommander && (
+        <ChangeCommanderSheet
+          open={changeOpen}
+          currentName={commander?.name}
+          partner={partner}
+          items={groups.decklist}
+          cardData={cardData}
+          onConfirm={onChangeCommander}
+          onClose={() => setChangeOpen(false)}
+        />
+      )}
+
       {showCommander && (
         <div
           onClick={() => setShowCommander(false)}
@@ -1719,6 +1751,27 @@ export default function ReviewScreen({
             }}>
               {commanderFull === undefined ? "couldn't load the card" : "loading…"}
             </div>
+          )}
+          {/* Change commander lives here, on the card you just opened: the
+              deck header has no room left on a phone. */}
+          {live && onChangeCommander && (
+            <button
+              onClick={e => { e.stopPropagation(); setShowCommander(false); setChangeOpen(true); }}
+              style={{
+                position: "absolute", left: "50%", transform: "translateX(-50%)",
+                bottom: "calc(env(safe-area-inset-bottom) + 20px)",
+                minHeight: 44, padding: "0 18px",
+                display: "flex", alignItems: "center", gap: 6,
+                background: "var(--bg)", border: "1px solid var(--primary)",
+                color: "var(--primary)",
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 12, letterSpacing: "0.08em", whiteSpace: "nowrap",
+                cursor: "pointer", WebkitTapHighlightColor: "transparent",
+              }}
+            >
+              <Icon name="swap_horiz" style={{ fontSize: 16 }} />
+              CHANGE COMMANDER
+            </button>
           )}
         </div>
       )}

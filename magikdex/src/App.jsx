@@ -105,6 +105,17 @@ export default function App() {
     setBrewSession(sess);
   }
 
+  // A commander change re-points the deck at a different legend, so the
+  // session restarts on it: Brew is remounted (its init only runs on a fresh
+  // mount) and opens straight onto the deck view.
+  const [brewMount, setBrewMount] = useState(0);
+  function handleCommanderChanged(legend, deckId) {
+    const sess = { legend, deckId, startView: "review" };
+    saveActiveSession(sess);
+    setBrewSession(sess);
+    setBrewMount(n => n + 1);
+  }
+
   // One exit for both takeovers — a browse that saved its kept cards as a deck
   // lands back on a Box that re-reads and shows the new legend.
   function handleBrewSessionDone() {
@@ -171,10 +182,12 @@ export default function App() {
       {(brewSession || browsing) && (
         <div className="takeover-in" style={{ position: "fixed", inset: 0, zIndex: 100 }}>
           <Brew
+            key={brewMount}
             session={brewSession}
             browse={Boolean(browsing) && !brewSession}
             initialQuery={browsing?.query ?? ""}
             onSessionDone={handleBrewSessionDone}
+            onCommanderChanged={handleCommanderChanged}
           />
         </div>
       )}
