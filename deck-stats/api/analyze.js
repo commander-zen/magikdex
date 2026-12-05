@@ -16,6 +16,8 @@
 // (500 fresh checks per UTC day by default, per ScryCheck's v1 docs). If
 // ScryCheck usage ever looks wrong, tighten this first.
 
+const crypto = require("node:crypto");
+
 const SCRYCHECK_ENDPOINT = "https://scrycheck.com/api/v1/analyze";
 
 // Pasted lists are capped well above any real Commander list (100 lines of
@@ -259,8 +261,120 @@ async function themesFor(commanders) {
   }
 }
 
+// ── The deck's permanent page (Ben, 2026-12-04) ─────────────────────────────
+// The printed QR points at /d/<id>, which shows the LATEST grade saved here.
+// Every analysis saves its result: a new deck gets a new page, and a
+// re-analysis that carries { page: { id, token } } overwrites that page's row,
+// so a printed card keeps working. Scans read the row (api/deck.js) and never
+// call ScryCheck.
+//
+// No accounts, so the owner proves a page is theirs with a secret token kept
+// in their browser; only its sha256 is stored. Table: bracket_cards
+// (magikdex/supabase/migrations/041), service-role only.
+//
+// A save that fails, or SUPABASE_SERVICE_ROLE_KEY not set yet, never costs the
+// owner their card: it comes back with page: null and the QR falls back to
+// the deck list, as before.
+const PAGE_ID = /^[A-Za-z0-9]{10}$/;
+const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+const newPageId = () => Array.from({ length: 10 }, () => ID_CHARS[crypto.randomInt(ID_CHARS.length)]).join("");
+const hashToken = t => crypto.createHash("sha256").update(t).digest("hex");
+
+function pagesDb() {
+  const base = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!base || !key) return null;
+  // New-style sb_secret_ keys go in apikey only; a legacy service_role JWT
+  // goes in both headers.
+  const headers = { apikey: key, "Content-Type": "application/json" };
+  if (!key.startsWith("sb_")) headers.Authorization = `Bearer ${key}`;
+  return (path, init = {}) =>
+    fetch(`${base}/rest/v1/${path}`, { ...init, headers: { ...headers, ...init.headers } });
+}
+
+// The page a request asks to update. undefined = none (a new deck).
+function readPageRef(body) {
+  const p = body?.page;
+  if (p == null) return { ref: undefined };
+  const id = String(p.id ?? ""), token = String(p.token ?? "");
+  if (!PAGE_ID.test(id) || token.length < 20 || token.length > 100) return { error: true };
+  return { ref: { id, token } };
+}
+
+const ownerFilter = ref => `id=eq.${ref.id}&edit_token_hash=eq.${hashToken(ref.token)}`;
+
+async function ownsPage(db, ref) {
+  const res = await db(`bracket_cards?select=id&${ownerFilter(ref)}`);
+  if (!res.ok) throw new Error(`bracket_cards check ${res.status}`);
+  return (await res.json()).length === 1;
+}
+
+// Only what ScryCheck returned (see normalize), plus our gradedAt.
+function pageRow(stats) {
+  const v = stats.vectors;
+  return {
+    title: stats.name,
+    commanders: stats.commanders,
+    source_url: stats.sourceUrl,
+    scrycheck_url: stats.deckUrl,
+    score: stats.score,
+    bracket: stats.bracket,
+    speed: v.speed, consistency: v.consistency, interaction: v.interaction,
+    mana_base: v.manaBase, threats: v.threats,
+    deck_hash: stats.deckHash,
+    scoring_version: stats.scoringVersion,
+    graded_at: stats.gradedAt,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+// → { id, token } or null. Overwrites ref's row, or makes a new page.
+async function savePage(db, stats, ref) {
+  if (ref) {
+    const res = await db(`bracket_cards?${ownerFilter(ref)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify(pageRow(stats)),
+    });
+    if (!res.ok) throw new Error(`bracket_cards update ${res.status}`);
+    return (await res.json()).length ? ref : null;
+  }
+  const token = crypto.randomBytes(24).toString("base64url");
+  // 62^10 ids make a clash near impossible, but a primary-key 409 gets a retry.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const id = newPageId();
+    const res = await db("bracket_cards", {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ id, edit_token_hash: hashToken(token), ...pageRow(stats) }),
+    });
+    if (res.ok) return { id, token };
+    if (res.status !== 409) throw new Error(`bracket_cards insert ${res.status}`);
+  }
+  return null;
+}
+
+// The stats plus where their page is. Never throws.
+async function withPage(stats, ref) {
+  const db = pagesDb();
+  if (!db) {
+    console.warn("analyze: SUPABASE_SERVICE_ROLE_KEY not set, deck page not saved");
+    return { ...stats, page: null };
+  }
+  try {
+    return { ...stats, page: await savePage(db, stats, ref) };
+  } catch (err) {
+    console.error("analyze: deck page not saved", err);
+    return { ...stats, page: null };
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
+
+  const { ref: pageRef, error: pageError } = readPageRef(req.body);
+  if (pageError) { res.status(400).json({ error: "This card's page link is broken. Make a new card instead." }); return; }
 
   const API_KEY = process.env.SCRYCHECK_API_KEY;
   if (!API_KEY) {
@@ -272,9 +386,25 @@ module.exports = async (req, res) => {
   const { payload, error } = buildPayload(req.body);
   if (error) { res.status(400).json({ error }); return; }
 
+  // A re-analysis may only overwrite a page this browser made. Checked before
+  // ScryCheck is called, so a wrong token never spends a request.
+  const db = pageRef && pagesDb();
+  if (db) {
+    let owns = true;
+    try { owns = await ownsPage(db, pageRef); } catch (err) { console.error("analyze: page check failed", err); }
+    if (!owns) {
+      res.status(403).json({ error: "This deck's page was made in another browser, so it can't be updated from here. Make a new card instead." });
+      return;
+    }
+  }
+
+  // The cache holds the grade only; the page is saved on every request. A
+  // LINK re-analyzed onto its page skips the cache: the owner says the deck
+  // just changed on Moxfield, so a 5-minute-old grade is the wrong answer.
+  // (A pasted list is keyed by its own text, so its cache is always right.)
   const cacheKey = JSON.stringify(payload);
-  const hit = cached(cacheKey);
-  if (hit) { res.status(200).json(hit); return; }
+  const hit = pageRef && payload.url ? null : cached(cacheKey);
+  if (hit) { res.status(200).json(await withPage(hit, pageRef)); return; }
 
   if (Date.now() < pausedUntil) { sendPaused(res); return; }
 
@@ -340,7 +470,7 @@ module.exports = async (req, res) => {
     const stats = normalize(json.data ?? {}, payload);
     stats.themes = await themesFor(stats.commanders);
     remember(cacheKey, stats);
-    res.status(200).json(stats);
+    res.status(200).json(await withPage(stats, pageRef));
   } catch (err) {
     console.error("analyze: proxy error", err);
     res.status(502).json({ error: "Couldn't reach ScryCheck." });

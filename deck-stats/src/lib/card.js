@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import { VECTORS, gradeDate } from "./tags.js";
 
 // THE BRACKET CARD — the MSCHF-inspired landscape card lifted out of
 // magikdex (LegendIdCard.jsx), now drawn ONCE as a list of primitives and
@@ -52,13 +53,6 @@ export const FONTS = {
   mono800: { file: "JetBrainsMono-ExtraBold.ttf", pdf: "JBMono800", css: "DS Mono 800", cap: 0.73 },
 };
 
-export const VECTORS = [
-  { key: "speed", label: "SPEED" },
-  { key: "consistency", label: "CONSISTENCY" },
-  { key: "threats", label: "THREATS" },
-  { key: "manaBase", label: "MANA BASE" },
-  { key: "interaction", label: "INTERACTION" },
-];
 
 // ── Fonts: fetched once, shared by measurement, preview and PDF ─────────────
 let fontData = null;
@@ -164,18 +158,6 @@ function selfLine(gameStyleLabel, tags) {
   return [gameStyleLabel, ...tags].filter(Boolean).join(" · ");
 }
 
-// ── THE GRADE IS DATED. Ben, 2026-11-10 ────────────────────────────────────
-// Change one card and the five bars stop describing the deck, so the card
-// claims only what was true of ONE list on ONE day: the date our server
-// stamped (gradedAt) and ScryCheck's fingerprint of that exact list
-// (deckHash). The date is shown in the reader's own time zone.
-function gradeDate(iso) {
-  const d = iso ? new Date(iso) : null;
-  if (!d || Number.isNaN(d.getTime())) return null;
-  const p = n => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 // "v2026-11-08-3+cedh.f2e434ab1692" → "v2026-11-08-3": the build suffix is
 // ScryCheck's internal detail, the dated version is what a reader can use.
 const shortVersion = v => (v ? v.split("+")[0] : null);
@@ -204,7 +186,7 @@ function qrRects(url, x, y, size) {
 
 /**
  * Build the card as primitives in card units (1050 × ~752).
- * @param stats  { title, score, bracket, vectors, qrUrl, qrIsList, gradedAt,
+ * @param stats  { title, score, bracket, vectors, qrUrl, qrKind, gradedAt,
  *                 deckHash, scoringVersion, gameStyleLabel, tags }
  */
 export function layoutCard(stats) {
@@ -230,15 +212,25 @@ export function layoutCard(stats) {
   hero.lines.forEach((line, i) =>
     text(line, HERO.x, HERO.y + i * HERO.lead * hero.size, "display", hero.size, INK));
 
+  let y = 352;
   const tag = tagText(stats);
   if (tag) {
     const size = 40, ls = 0.02, padX = 20, padY = 16;
     const h = FONTS.mono800.cap * size + padY * 2;
     const w = measure(tag, "mono800", size, ls) + padX * 2;
-    rect(46, 352, w, h, INK);                    // a 4-unit ink border, as a fill
-    rect(50, 356, w - 8, h - 8, PAPER);          // an outlined box, not a filled one
-    text(tag, 46 + padX, 352 + padY, "mono800", size, INK, ls);
+    rect(46, y, w, h, INK);                      // a 4-unit ink border, as a fill
+    rect(50, y + 4, w - 8, h - 8, PAPER);        // an outlined box, not a filled one
+    text(tag, 46 + padX, y + padY, "mono800", size, INK, ls);
+    y += h + 12;
   }
+
+  // "AS OF": the date of the grade above it (Ben, 2026-12-04). The QR's page
+  // carries the latest grade; this is the one that was true when printed. It
+  // sits under the box because the left column has no room beside it. A card
+  // saved before grades were dated says UNDATED rather than borrowing a date.
+  const date = gradeDate(stats.gradedAt);
+  text(date ? `AS OF ${date}` : "UNDATED", 46, y, "mono700", 22, date ? INK : GRAY, 0.06);
+  y += FONTS.mono700.cap * 22 + 20;
 
   const line = selfLine(stats.gameStyleLabel, stats.tags ?? []);
   if (line) {
@@ -246,13 +238,13 @@ export function layoutCard(stats) {
     // lines is only a backstop — the field holds a game style plus three tags.
     let lines = wrap(line, "mono500", 32, 540, 0.04);
     if (lines.length > 3) lines = [...lines.slice(0, 2), `${lines[2]}…`];
-    lines.forEach((l, i) => text(l, 46, 434 + i * 32 * 1.3, "mono500", 32, GRAY, 0.04));
+    lines.forEach((l, i) => text(l, 46, y + i * 32 * 1.3, "mono500", 32, GRAY, 0.04));
   }
 
   // ⚠️ ATTRIBUTION, LOUD ON PURPOSE. Adam approved showing these numbers with
   // attribution and a link back, and Ben wants it shouted, not footnoted:
-  // "this grade is brought to you by scrycheck". The QR now goes to the live
-  // decklist, so the printed address IS the link back. Never shrink or drop
+  // "this grade is brought to you by scrycheck". The QR goes to our own deck
+  // page, so the printed scrycheck.com IS the link back. Never shrink or drop
   // this block to free up space.
   const chipSize = 38, chipPadX = 18, chipPadY = 15;
   const chipH = FONTS.display.cap * chipSize + chipPadY * 2;
@@ -288,26 +280,29 @@ export function layoutCard(stats) {
     text(val, colR - vw, mid - (FONTS.mono800.cap * VALUE) / 2, "mono800", VALUE, has ? INK : GRAY);
   });
 
-  // ── The grade stamp, right under the bars it dates ───────────────────────
-  // A card saved before grades were dated has no gradedAt: it says UNDATED
-  // rather than borrowing a date it was never graded on.
-  const date = gradeDate(stats.gradedAt);
+  // ── Which list the bars describe, right under them ───────────────────────
+  // The date moved up by the power + bracket ("as of"); the fingerprint of
+  // the graded list and ScryCheck's model version stay here as the proof.
   const stampTop = 100 + VECTORS.length * ROW + 16;
   rect(colX, stampTop - 18, colR - colX, 2, INK);
-  text(date ? `GRADED ${date}` : "UNDATED", colX, stampTop, "mono800", 26, date ? INK : GRAY, 0.04);
   const proof = date
     ? [stats.deckHash && `list #${stats.deckHash.slice(0, 8)}`, shortVersion(stats.scoringVersion)].filter(Boolean).join(" · ")
     : "re-analyze to grade this list";
   // The version is the first thing to go if the line runs out of room.
   const proofLine = measure(proof, "mono500", 18, 0.02) <= colR - colX ? proof : proof.split(" · ")[0];
-  if (proofLine) text(proofLine, colX, stampTop + FONTS.mono800.cap * 26 + 14, "mono500", 18, GRAY, 0.02);
+  if (proofLine) text(proofLine, colX, stampTop, "mono500", 18, GRAY, 0.02);
 
-  // QR → the deck's own list (Moxfield / Archidekt), which stays current when
-  // the owner edits it; a pasted list has no list page, so it goes to the
-  // ScryCheck analysis instead. The caption says which.
+  // QR → the deck's permanent Bracket Card page (Ben, 2026-12-04), which
+  // shows the latest saved grade, so a printed card never goes stale. A card
+  // with no page (saved before pages existed, or the save failed) falls back
+  // to the deck's own list, then to ScryCheck's analysis. The caption says
+  // which.
   const QR = 230;
   const qx = colR - QR, qy = IH - 34 - QR;
-  const caption = stats.qrIsList ? "scan for the live decklist" : "scan for the full analysis";
+  const caption = {
+    page: "Scan for current score + breakdown",
+    list: "scan for the live decklist",
+  }[stats.qrKind] ?? "scan for the full analysis";
   wrap(caption, "mono500", 18, qx - colX - 14, 0.02)
     .forEach((l, i) => text(l, colX, qy + 6 + i * 18 * 1.35, "mono500", 18, GRAY, 0.02));
   rect(qx, qy, QR, QR, INK);

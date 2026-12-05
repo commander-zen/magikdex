@@ -2,9 +2,9 @@
 // 2026-11-10: "user puts in a link or pastes in a decklist and gets a
 // [card]"). The sheet of nine and the play test print are their own pages.
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Download, ExternalLink, Layers, LayoutGrid } from "lucide-react";
+import { AlertTriangle, ArrowRight, Download, ExternalLink, Layers, LayoutGrid, RefreshCw } from "lucide-react";
 import { renderPDF, MAX_CARDS } from "@/lib/card";
-import { KEYS, load, store, slug, cardStats, cardSVG, sheetFor, readHandoff } from "@/lib/deck";
+import { KEYS, load, store, slug, cardStats, cardSVG, sheetFor, readHandoff, pageUrl } from "@/lib/deck";
 import { useFonts, usePaper } from "@/hooks/use-stored";
 import { SiteShell, PageIntro, Step, StickyAction } from "@/components/site-shell";
 import { DeckForm } from "@/components/deck-form";
@@ -21,6 +21,8 @@ export default function CardPage() {
   const [paper, setPaper] = usePaper();
   const [prefill, setPrefill] = useState(null);
   const [sheetFull, setSheetFull] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [pageStale, setPageStale] = useState(false);
   const fonts = useFonts();
   const resultRef = useRef(null);
   const formRef = useRef(null);
@@ -31,6 +33,7 @@ export default function CardPage() {
   useEffect(() => {
     const take = () => readHandoff().then(h => {
       if (!h) return;
+      setUpdating(false);   // a sent deck is a new deck, never this one's page
       setPrefill(h);
       formRef.current?.scrollIntoView({ block: "start" });
     });
@@ -40,9 +43,33 @@ export default function CardPage() {
   }, []);
 
   function onCard(next) {
+    if (updating) {
+      // The same deck, re-graded onto the same page: keep what the owner said
+      // about it. If the page couldn't be saved, keep pointing at it anyway
+      // (it still shows the old grade) and say so.
+      const saved = Boolean(next.page);
+      next = { ...next, page: next.page ?? card.page, gameStyle: card.gameStyle, tags: card.tags };
+      setPageStale(!saved);
+      setUpdating(false);
+    } else {
+      setPageStale(false);
+    }
     setCard(next);   // one deck, one card: a new deck replaces it
     setSheetFull(false);
     requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  // Deck changed → grade it again onto the SAME page, so the QR on every
+  // printed copy shows the new grade (Ben, 2026-12-04). Refills the form
+  // with this deck: a link as-is (Moxfield already has the changes), a pasted
+  // list ready to edit.
+  function startUpdate() {
+    const s = card.stats;
+    setPrefill(s.sourceUrl
+      ? { update: true, url: s.sourceUrl }
+      : { update: true, commander: s.commanders?.[0] ?? "", partner: s.commanders?.[1] ?? "", list: card.list ?? "" });
+    setUpdating(true);
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   function download() {
@@ -81,7 +108,19 @@ export default function CardPage() {
 
       <Step n={1} id="step-deck" title="Add your deck">
         <div ref={formRef} className="scroll-mt-4 sm:scroll-mt-24">
-          <DeckForm submitLabel={card ? "Make a new card" : "Make my Bracket Card"} onCard={onCard} prefill={prefill} />
+          {updating && (
+            <Alert className="mb-5">
+              <RefreshCw aria-hidden />
+              <AlertDescription className="text-foreground">
+                <p>Re-analyzing <span className="font-semibold">{cardStats(card).title}</span>. The new grade replaces the old one on this deck&rsquo;s page, so cards you already printed show it when scanned.</p>
+                <Button variant="link" className="mt-1 h-auto min-h-11 px-0" onClick={() => setUpdating(false)}>Make a card for a different deck instead</Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          <DeckForm
+            submitLabel={updating ? "Re-analyze and update the page" : card ? "Make a new card" : "Make my Bracket Card"}
+            onCard={onCard} prefill={prefill} page={updating ? card.page : null}
+          />
         </div>
         {fonts === "error" && (
           <Alert variant="destructive" role="alert" className="mt-4">
@@ -104,6 +143,7 @@ export default function CardPage() {
                 <span className="sr-only">(opens scrycheck.com in a new tab)</span>
               </a>
             )}
+            <DeckPageNote card={card} stale={pageStale} onUpdate={startUpdate} />
             {!card.stats.gradedAt && (
               <Alert variant="warning" className="mt-4">
                 <AlertTriangle aria-hidden />
@@ -159,6 +199,40 @@ function NextRow({ as = "a", Icon, title, desc, ...props }) {
       </span>
       <ArrowRight aria-hidden className="size-5 shrink-0 text-primary" />
     </Comp>
+  );
+}
+
+// Where the QR goes, and the way to keep it current. A card with no page
+// (made before pages existed, or its save failed) says where its QR goes
+// instead.
+function DeckPageNote({ card, stale, onUpdate }) {
+  if (!card.page?.id) {
+    return (
+      <p className="mt-4 text-sm text-muted-foreground">
+        This card&rsquo;s QR goes to {card.stats.sourceUrl ? "your deck list" : "the ScryCheck analysis"}, not to a deck page, so it won&rsquo;t show a newer grade. Make the card again to give it one.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-5 rounded-lg border border-border bg-card p-4">
+      <p className="text-sm text-muted-foreground">
+        The QR opens this deck&rsquo;s own page, which always shows its latest grade. Changed the deck? Re-analyze it here. The printed card keeps working, no reprint needed.
+      </p>
+      {stale && (
+        <p role="alert" className="mt-2 text-sm text-destructive">The new grade couldn&rsquo;t be saved to the deck page, so it still shows the old one. Try re-analyzing again.</p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {card.page.token && (
+          <Button variant="secondary" onClick={onUpdate}><RefreshCw aria-hidden />Re-analyze this deck</Button>
+        )}
+        <Button variant="outline" asChild>
+          <a href={pageUrl(card.page.id)} target="_blank" rel="noopener">
+            Open the deck page<ExternalLink aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        </Button>
+      </div>
+    </div>
   );
 }
 

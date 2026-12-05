@@ -5,7 +5,7 @@
 // The card page and the play test page work on the SAME deck ("your deck");
 // the sheet keeps its own list, and the card page copies a deck into it.
 import { loadFonts, layoutCard, layoutSheet, renderSheetSVG, PAPERS, CARD_MM } from "./card.js";
-import { GAME_STYLES } from "./tags.js";
+import { GAME_STYLES, deckTitle } from "./tags.js";
 
 // ── Kept in this browser, so a refresh doesn't throw away your work ─────────
 // A convenience only: storage can be blocked or empty, and every page works
@@ -37,22 +37,29 @@ export const slug = s => (s || "deck").toLowerCase().replace(/[^a-z0-9]+/g, "-")
 
 // A graded deck. A pasted list is kept: it is what the play test print
 // prints. A linked deck gets its list later, on the play test page.
-export const newCard = (stats, list) => ({ stats, gameStyle: "", tags: [], list: list ?? null, proxy: { exclude: [], picks: {} } });
+// `page` ({ id, token } or null) is the deck's permanent page; the token is
+// what lets this browser re-analyze the deck onto the same page.
+export const newCard = (stats, list, page = null) =>
+  ({ stats, page, gameStyle: "", tags: [], list: list ?? null, proxy: { exclude: [], picks: {} } });
+
+// ⚠️ PRINTED ON PAPER. The QR always encodes the production address, never
+// the page's own origin: a card printed from a preview deploy or localhost
+// has to work for years. Change it only alongside a redirect from the old one.
+const SITE = "https://bracketcard.vercel.app";
+export const pageUrl = id => `${SITE}/d/${id}`;
 
 export function cardStats(card) {
   const s = card.stats;
   return {
-    // The commander is the name on the card; a partner pair prints both. The
-    // deck's own name is the fallback.
-    title: s.commanders?.length ? s.commanders.join(" // ") : s.name,
+    title: deckTitle(s),
     score: s.score,
     bracket: s.bracket,
     vectors: s.vectors,
-    // The QR goes to the LIVE decklist (Ben, 2026-11-10): the printed grade is
-    // dated, the list it points to stays current. A pasted list has no list
-    // page, so it falls back to ScryCheck's analysis, then ScryCheck itself.
-    qrUrl: s.sourceUrl || s.deckUrl || "https://scrycheck.com/",
-    qrIsList: Boolean(s.sourceUrl),
+    // The QR goes to the deck's permanent page (Ben, 2026-12-04), which shows
+    // the latest saved grade. A card with no page falls back to the LIVE
+    // decklist, then to ScryCheck's analysis, then ScryCheck itself.
+    qrUrl: card.page?.id ? pageUrl(card.page.id) : s.sourceUrl || s.deckUrl || "https://scrycheck.com/",
+    qrKind: card.page?.id ? "page" : s.sourceUrl ? "list" : "analysis",
     gradedAt: s.gradedAt ?? null,
     deckHash: s.deckHash ?? null,
     scoringVersion: s.scoringVersion ?? null,
@@ -88,7 +95,8 @@ export async function gradeDeck(body) {
   const json = await res.json().catch(() => null);
   if (!res.ok || !json) throw new Error(json?.error ?? `Analysis failed (${res.status}).`);
   await fontsReady;
-  return newCard(json, body.deckList);
+  const { page, ...stats } = json;
+  return newCard(stats, body.deckList, page ?? null);
 }
 
 // ── A deck sent from magikdex ───────────────────────────────────────────────

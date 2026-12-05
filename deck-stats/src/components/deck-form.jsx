@@ -13,7 +13,10 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 // (e.g. a full sheet), so a request is never spent on a deck that can't be used.
 // `prefill` ({ commander, partner, list } or { error }) is a deck sent from
 // magikdex: it only fills the form; nothing is graded until the owner taps.
-export function DeckForm({ submitLabel, check = () => null, onCard, prefill, ariaLabel = "Your deck" }) {
+// The card page also prefills it ({ update: true, url } or { update: true,
+// commander, partner, list }) to re-analyze its current deck, and then passes
+// that deck's `page` so the new grade overwrites the same permanent page.
+export function DeckForm({ submitLabel, check = () => null, onCard, prefill, page = null, ariaLabel = "Your deck" }) {
   const uid = useId();
   const [mode, setMode] = useState("url");
   const [url, setUrl] = useState("");
@@ -28,11 +31,16 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, ari
   useEffect(() => {
     if (!prefill) return;
     if (prefill.error) { setError(prefill.error); return; }
-    setMode("list");
-    setCommander(prefill.commander);
-    setPartner(prefill.partner);
-    setList(prefill.list);
-    setHandoff(true);
+    if (prefill.url) {
+      setMode("url");
+      setUrl(prefill.url);
+    } else {
+      setMode("list");
+      setCommander(prefill.commander);
+      setPartner(prefill.partner);
+      setList(prefill.list);
+    }
+    setHandoff(!prefill.update);
     setError(null);
   }, [prefill]);
 
@@ -59,6 +67,7 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, ari
     if (blocked) { setError(blocked); return; }
     let b;
     try { b = body(); } catch (err) { setError(err.message); return; }
+    if (page) b.page = { id: page.id, token: page.token };
     setBusy(true);
     try {
       const card = await gradeDeck(b);
