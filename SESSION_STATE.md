@@ -1,6 +1,6 @@
 # SESSION_STATE — MTG DNA
 
-## 2026-12-04 — ✅ **Bracket Card QR → permanent deck page** (`c86140c`)
+## 2026-12-04 — ✅ **Bracket Card QR → permanent deck page** (`f02b834`, pushed)
 
 A printed card went stale when the owner changed the deck. Ben approved: random 10-char page id plus a secret edit token in the owner's browser, a new Supabase table, a page saved on every analysis, and "Re-analyze" keeping the same page.
 
