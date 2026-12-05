@@ -1,5 +1,27 @@
 # SESSION_STATE — MTG DNA
 
+## 2026-12-04 — ✅ **Bracket Card QR → permanent deck page** (`c86140c`)
+
+A printed card went stale when the owner changed the deck. Ben approved: random 10-char page id plus a secret edit token in the owner's browser, a new Supabase table, a page saved on every analysis, and "Re-analyze" keeping the same page.
+
+- ✅ **Migration 041 (`bracket_cards`) applied to production.** RLS on, no policies, anon/authenticated revoked: service role only. Holds only what ScryCheck returns (score, bracket, five vectors, deckHash, scoringVersion, deckUrl) plus our `graded_at`.
+- ✅ **`api/analyze.js` saves every grade.** A new deck makes a new page. `{ page: { id, token } }` overwrites that page's row, and a wrong token is refused (403) before ScryCheck is called. A link re-analyzed onto its page skips the 5-minute URL cache.
+- ✅ **New `api/deck.js`** (GET, read-only, `s-maxage=60`) and **`deck.html`** at `/d/<id>` (vercel.json rewrite). The page shows power, bracket, the five bars, the "as of" date, ScryCheck credit + analysis link, and the deck-list link. Scans never call ScryCheck, and the page doesn't load jsPDF.
+- ✅ **Card face:** `AS OF <date>` sits under the POWER · BRACKET box (no room beside it). The `GRADED` stamp under the bars is gone (list # + version stay). The QR caption reads "Scan for current score + breakdown". The QR always encodes `https://bracketcard.vercel.app/d/<id>`, never the current origin.
+- ✅ **Card page:** "Re-analyze this deck" refills the form (link as-is, pasted list editable) and keeps game style + tags. "Open the deck page" link added.
+- ✅ **Verified** with the real app + real handlers against fake ScryCheck/Supabase in the browser: new card → row saved; re-analyze → same id, new grade; stale token → 403; `/d/<id>` desktop + phone; unknown id → "No Bracket Card here". `npm run build` passes. **Not verified against the real Supabase or ScryCheck, nor a phone scan of a printed QR.**
+
+### ⚠️ Known Issues — new
+- **Production needs `SUPABASE_SERVICE_ROLE_KEY` in the `deck-stats` Vercel project.** Until then every card falls back to the old QR (deck list / ScryCheck), the card page says so, and `/api/deck` returns 500.
+- **Edit token lives in one browser's localStorage.** Clear it or switch device and the owner can't update that page (the printed QR still works). No recovery path.
+- **Every analysis makes a row**, including decks never printed. Tiny rows, but there's no cleanup.
+- **Sheet of 9 has no re-analyze.** Its cards get pages, but updating one means re-analyzing from the card page with the same browser's token. The sheet's copy of the card keeps the token, though.
+- **Tell Adam (ScryCheck):** grades are now stored and re-shown on our own public pages (credited and linked back). A new surface on top of the 11-14 quota/pasted-list question.
+- Cards printed before today still point at Moxfield/ScryCheck; they can't be moved.
+- `deck-stats/node_modules` was missing locally; `npm ci` fixed it with no lockfile change.
+
+Priority (**2026-12-04**): **Add `SUPABASE_SERVICE_ROLE_KEY` to the deck-stats Vercel project, redeploy, then make one card on bracketcard.vercel.app and scan its printed QR on a phone.** Still open: the quick-brew phone check from 11-24 and Adam's reply.
+
 ## 2026-11-24 (cont.) — ✅ **Quick brew deals EDHREC Top Cards** (Ben: "Yes, switch it")
 
 - ✅ **Migration 040 applied to production.** `brew_stack` now orders by `inclusion` → synergy → theme_boost → global edhrec_rank, and returns `inclusion`. It was a drop + create: same signature, same pinned search_path, and default EXECUTE grants re-checked.
