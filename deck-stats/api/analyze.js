@@ -14,6 +14,8 @@
 // is a speed bump, not a lock — anyone who rotates IPs can still burn the
 // private-beta quota. If ScryCheck usage ever looks wrong, tighten this first.
 
+const crypto = require("crypto");
+
 const SCRYCHECK_ENDPOINT = "https://scrycheck.com/api/v1/analyze";
 
 // Pasted lists are capped well above any real Commander list (100 lines of
@@ -28,6 +30,17 @@ function isSupportedDeckUrl(raw) {
   } catch {
     return false;
   }
+}
+
+// The deck's identity, so re-analysing the same link always lands on the same
+// Bracket Card page. Deliberately NOT a hash of the list: the page has to stay
+// put when cards change. Moxfield ids are case-sensitive, so they are not
+// lowercased. Anything that isn't a plain deck link has no identity (null).
+function deckId(raw) {
+  const mox = String(raw ?? "").match(/moxfield\.com\/decks\/([A-Za-z0-9_-]+)/i);
+  const arch = String(raw ?? "").match(/archidekt\.com\/decks\/(\d+)/i);
+  const key = mox ? `moxfield:${mox[1]}` : arch ? `archidekt:${arch[1]}` : null;
+  return key && crypto.createHash("sha256").update(key).digest("hex").slice(0, 10);
 }
 
 const ERROR_MAP = {
@@ -122,6 +135,8 @@ function normalize(data, payload) {
     // "manual", deckUrl scrycheck.com/deck/<hash>).
     deckUrl: data.deckUrl ?? null,
     sourceUrl: payload.url ?? null,
+    scoringVersion: data.scoringVersion != null ? String(data.scoringVersion) : null,
+    scoredAt: new Date().toISOString(),
     vectors: {
       speed:       num(v.velocity),
       consistency: num(v.consistency),
@@ -130,6 +145,45 @@ function normalize(data, payload) {
       threats:     num(v.lethality),
     },
   };
+}
+
+// Save the result under the deck's id so /c/<id> can show it. Written with the
+// service-role key from the values ScryCheck returned, never from the request,
+// so nobody can post numbers at a page. Returns the id only if the row is
+// really there: the card's QR must never point at a page that 404s.
+async function saveCard(stats, payload) {
+  const base = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const id = deckId(payload.url);
+  if (!base || !key || !id) return null;
+  try {
+    const res = await fetch(`${base}/rest/v1/deck_stats_cards?on_conflict=id`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        id,
+        source_url: payload.url,
+        name: stats.name,
+        commanders: stats.commanders,
+        score: stats.score,
+        bracket: stats.bracket,
+        vectors: stats.vectors,
+        scrycheck_url: stats.deckUrl,
+        scoring_version: stats.scoringVersion,
+        scored_at: stats.scoredAt,
+      }),
+    });
+    if (!res.ok) { console.error("analyze: saving the card failed", res.status); return null; }
+    return id;
+  } catch (err) {
+    console.error("analyze: saving the card failed", err);
+    return null;
+  }
 }
 
 // EDHREC's themes for the deck's commander(s), as play-style suggestions.
@@ -235,6 +289,7 @@ module.exports = async (req, res) => {
 
     const stats = normalize(json.data ?? {}, payload);
     stats.themes = await themesFor(stats.commanders);
+    stats.cardId = await saveCard(stats, payload);
     remember(cacheKey, stats);
     res.status(200).json(stats);
   } catch (err) {

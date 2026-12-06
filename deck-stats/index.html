@@ -20,7 +20,7 @@
       font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 500;
       -webkit-text-size-adjust: 100%;
     }
-    main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+    main { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
     header { border-top: 6px solid var(--yellow); padding-top: 18px; margin-bottom: 28px; }
     h1 {
       font-family: "Archivo Black", sans-serif; font-weight: 400;
@@ -30,7 +30,7 @@
     }
     .lede { color: var(--dim); font-size: 14px; line-height: 1.6; margin: 0; max-width: 46ch; }
     .cap {
-      font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+      display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
       color: var(--dim); margin: 0 0 10px;
     }
     /* 16px exactly: iOS zooms any focused field under 16px and never zooms back. */
@@ -58,11 +58,16 @@
     #error { color: var(--red); font-size: 13px; line-height: 1.5; margin-top: 10px; }
     section + section { margin-top: 24px; }
 
-    /* minmax(0, …): a grid track otherwise grows to its widest unbreakable
-       content (a long deck name), which pushed the page past a phone's width. */
-    #editor { margin-top: 36px; display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
     #preview svg { display: block; width: 100%; height: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
-    .size { font-size: 12px; color: var(--dim); margin-top: 10px; }
+    .size { font-size: 12px; color: var(--dim); margin: 12px 0 0; line-height: 1.6; }
+    .secondary {
+      width: 100%; min-height: 50px; margin-top: 8px; background: transparent; color: var(--ink);
+      border: 1px solid var(--line); font-weight: 700; font-size: 15px; letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    #result { margin-top: 8px; }
+    #actions { margin-top: 20px; }
+    details { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 14px; }
+    summary { cursor: pointer; font-size: 13px; color: var(--dim); }
     .deck-row { display: flex; gap: 6px; margin-bottom: 6px; }
     .deck-pick {
       flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; text-align: left; font-size: 13px;
@@ -70,13 +75,8 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .deck-row.on .deck-pick { border-color: var(--yellow); color: var(--ink); }
-    #editing { font-size: 12px; color: var(--ink); margin: 0 0 14px; }
-
-    /* Desktop: the sheet stays in view while you edit the cards on it. */
-    @media (min-width: 860px) {
-      #editor { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
-      #preview-wrap { position: sticky; top: 24px; }
-    }
+    #editing { font-size: 12px; color: var(--ink); margin: 16px 0 14px; }
+    [hidden] { display: none !important; }
     footer { margin-top: 56px; font-size: 11px; color: var(--dim); line-height: 1.7; }
     footer a { color: var(--ink); }
   </style>
@@ -85,47 +85,39 @@
   <main>
     <header>
       <h1>deckStats</h1>
-      <p class="lede">Paste your deck link or list. Get a stat card the size of a Magic card. Print it, sleeve it, and keep it in the deck box for the pregame talk.</p>
+      <p class="lede" id="lede">Drop your deck link. Get a bracket card the size of a Magic card, for the deck box.</p>
     </header>
 
     <form id="deck-form">
-      <div id="modes" class="row" style="margin-bottom:16px">
-        <button type="button" class="chip on" data-mode="url">deck link</button>
-        <button type="button" class="chip" data-mode="list">paste a list</button>
-      </div>
-
-      <div data-pane="url">
-        <p class="cap">Moxfield or Archidekt link</p>
-        <input id="deck-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
-               placeholder="https://moxfield.com/decks/…">
-      </div>
-
-      <div data-pane="list" hidden>
-        <p class="cap">commander</p>
-        <input id="commander" type="text" autocomplete="off" autocapitalize="words"
-               placeholder="Atraxa, Praetors' Voice">
-        <input id="partner" type="text" autocomplete="off" autocapitalize="words"
-               placeholder="partner (optional)" style="margin-top:6px">
-        <p class="cap" style="margin-top:16px">deck list</p>
-        <textarea id="deck-list" rows="10" autocomplete="off" autocapitalize="off" spellcheck="false"
-                  placeholder="1 Sol Ring&#10;1 Arcane Signet&#10;1 Command Tower&#10;…"></textarea>
-        <p class="help">one card per line, the way Moxfield, Archidekt or MTGA export it.</p>
-      </div>
-      <button id="analyze" class="primary" type="submit">analyze</button>
+      <label class="cap" for="deck-url">Moxfield or Archidekt link</label>
+      <input id="deck-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
+             placeholder="https://moxfield.com/decks/…">
+      <button id="analyze" class="primary" type="submit">make my bracket card</button>
+      <button id="cancel" class="secondary" type="button" hidden>back to my card</button>
       <div id="error" role="alert" hidden></div>
     </form>
 
-    <div id="editor" hidden>
-      <div id="preview-wrap">
-        <div id="preview"></div>
-        <p class="size">the page as it prints. each card is 88 × 63 mm, a Magic card on its side.</p>
+    <div id="result" hidden>
+      <p class="cap" id="result-cap">this is your bracket card</p>
+      <div id="preview"></div>
+      <p class="size">88 × 63 mm, a Magic card on its side. the QR opens this deck&rsquo;s page with its latest score.</p>
+
+      <div id="actions">
+        <button id="download" class="primary" type="button">print it</button>
+        <button id="add" class="secondary" type="button">add another deck</button>
       </div>
 
-      <div>
+      <div id="decks" hidden>
+        <p class="cap">on your sheet <span id="count"></span></p>
+        <div id="deck-list-rows"></div>
+      </div>
+
+      <details>
+        <summary>options</summary>
         <section>
-          <p class="cap">on this sheet <span id="count"></span></p>
-          <div id="deck-list-rows"></div>
-          <p class="help">up to nine, one card per deck. analyze another deck above to add it.</p>
+          <p class="cap">paper</p>
+          <div id="papers" class="row"></div>
+          <p class="help">print at <strong>100% / actual size</strong>, not &ldquo;fit to page&rdquo;. the sheet has a 50&nbsp;mm bar to check it. cut on the marks.</p>
         </section>
 
         <section>
@@ -142,14 +134,7 @@
           <div id="suggestions" class="row" style="margin-top:8px"></div>
           <p class="help">search EDHREC&rsquo;s themes for this commander, or type your own and press enter. up to three.</p>
         </section>
-
-        <section>
-          <p class="cap">paper</p>
-          <div id="papers" class="row"></div>
-          <button id="download" class="primary" type="button">download PDF</button>
-          <p class="help">print at <strong>100% / actual size</strong>, not &ldquo;fit to page&rdquo;. the sheet has a 50&nbsp;mm bar to check it. cut on the marks.</p>
-        </section>
-      </div>
+      </details>
     </div>
 
     <footer>

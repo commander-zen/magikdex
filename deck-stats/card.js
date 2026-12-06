@@ -184,7 +184,7 @@ function qrRects(url, x, y, size) {
 
 /**
  * Build the card as primitives in card units (1050 × ~752).
- * @param stats  { title, score, bracket, qrUrl, gradedAt, gameStyle, tags }
+ * @param stats  { title, score, bracket, qrUrl, asOf, gameStyle, tags }
  */
 export function layoutCard(stats) {
   const P = [];
@@ -217,6 +217,8 @@ export function layoutCard(stats) {
     rect(46, 352, w, h, INK);                    // a 3-unit ink border, as a fill
     rect(49, 355, w - 6, h - 6, YELLOW);
     text(tag, 46 + padX, 352 + padY, "mono800", size, INK, ls);
+    // The numbers are a snapshot; the QR page carries the current ones.
+    if (stats.asOf) text(`as of ${stats.asOf}`, 46, 352 + h + 14, "mono500", 22, GRAY, 0.06);
   }
 
   const line = selfLine(stats.gameStyleLabel, stats.tags ?? []);
@@ -225,7 +227,7 @@ export function layoutCard(stats) {
     // lines is only a backstop — the field holds a game style plus three tags.
     let lines = wrap(line, "mono500", 32, 540, 0.04);
     if (lines.length > 3) lines = [...lines.slice(0, 2), `${lines[2]}…`];
-    lines.forEach((l, i) => text(l, 46, 434 + i * 32 * 1.3, "mono500", 32, GRAY, 0.04));
+    lines.forEach((l, i) => text(l, 46, 462 + i * 32 * 1.3, "mono500", 32, GRAY, 0.04));
   }
 
   // ⚠️ ATTRIBUTION, NOT DECORATION. Adam approved showing these numbers with
@@ -247,29 +249,17 @@ export function layoutCard(stats) {
 
   const colX = 640, colR = IW - 44;
 
-  // QR → the deck's own Moxfield/Archidekt page, so a scan shows the CURRENT
-  // list however many cards have been swapped since this was printed. (Pasted
-  // lists have no page of their own, so those fall back to the ScryCheck one.)
-  const QR = 250;
-  const qx = colX + (colR - colX - QR) / 2, qy = 44;
+  // QR → this deck's permanent Bracket Card page, which always shows the
+  // latest saved score and all five vectors. The printed numbers can age; the
+  // page is what a scan reads.
+  const QR = 280;
+  const qx = colX + (colR - colX - QR) / 2, qy = 86;
   rect(qx, qy, QR, QR, INK);
   rect(qx + 2, qy + 2, QR - 4, QR - 4, "#FFFFFF");
   if (stats.qrUrl) P.push(...qrRects(stats.qrUrl, qx + 2, qy + 2, QR - 4));
-
-  // The printed numbers are a snapshot, so say when, and leave room to pencil
-  // in a re-grade rather than reprinting the card.
-  if (stats.gradedAt) {
-    text(`graded ${stats.gradedAt}`, colX, qy + QR + 24, "mono500", 20, GRAY, 0.06);
-  }
-  text("RE-GRADED IN PENCIL", colX, 372, "mono700", 20, GRAY, 0.1);
-  rect(colX, 402, colR - colX, 2, INK);
-  const WLABEL = 24, WGAP = 14;
-  const wLabels = ["POWER", "BRACKET", "DATE"];
-  const wLabelW = Math.max(...wLabels.map(l => measure(l, "mono700", WLABEL, 0.02)));
-  wLabels.forEach((l, i) => {
-    const lineY = 468 + i * 76;          // ~6 mm of writing room between rules
-    text(l, colX, lineY - 8 - FONTS.mono700.cap * WLABEL, "mono700", WLABEL, INK, 0.02);
-    rect(colX + wLabelW + WGAP, lineY, colR - colX - wLabelW - WGAP, 2, GRAY);
+  wrap("SCAN FOR CURRENT SCORE + BREAKDOWN", "mono700", 20, colR - colX, 0.06).forEach((l, i) => {
+    const w = measure(l, "mono700", 20, 0.06);
+    text(l, colX + (colR - colX - w) / 2, qy + QR + 26 + i * 30, "mono700", 20, GRAY, 0.06);
   });
 
   for (let i = start; i < P.length; i++) { P[i].x += BORDER; P[i].y += BORDER; }
@@ -355,6 +345,11 @@ function cardBody(prims) {
     // kerning off: jsPDF does not kern, so the preview must not either.
     : `<text x="${p.x}" y="${p.y}" font-family="${FONTS[p.font].css}" font-size="${p.size}" letter-spacing="${p.ls * p.size}" fill="${p.fill}" style="font-kerning:none" xml:space="preserve">${esc(p.str)}</text>`
   ).join("");
+}
+
+// One card on its own, for the result screen (the sheet is only for printing).
+export function renderCardSVG(prims) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your bracket card" shape-rendering="crispEdges">${cardBody(prims)}</svg>`;
 }
 
 export function renderSheetSVG(sheet) {

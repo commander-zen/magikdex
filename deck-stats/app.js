@@ -1,11 +1,12 @@
-import { loadFonts, layoutCard, layoutSheet, renderSheetSVG, renderSheetPDF, PAPERS, MAX_CARDS } from "./card.js";
+import { loadFonts, layoutCard, layoutSheet, renderCardSVG, renderSheetPDF, PAPERS, MAX_CARDS } from "./card.js";
 import { GAME_STYLES, MAX_TAGS } from "./tags.js";
 
 const $ = sel => document.querySelector(sel);
 
 // The sheet: up to nine decks, each with its own game style and tags. `sel` is
 // the card the style/tag controls are editing.
-const state = { mode: "url", cards: [], sel: -1, paper: "letter" };
+// `adding`: the input is open to add another deck while cards already exist.
+const state = { cards: [], sel: -1, paper: "letter", adding: false };
 
 // ── Kept in this browser, so a refresh doesn't throw away a half-built sheet.
 // A convenience only: storage can be blocked or empty, and the page works
@@ -30,31 +31,11 @@ function restore() {
 const fontsReady = loadFonts();
 const current = () => state.cards[state.sel] ?? null;
 
-// ── Input mode: a deck link, or a pasted list ───────────────────────────────
-for (const b of $("#modes").children) {
-  b.addEventListener("click", () => {
-    state.mode = b.dataset.mode;
-    for (const x of $("#modes").children) x.classList.toggle("on", x === b);
-    for (const pane of document.querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== state.mode;
-    setError(null);
-  });
-}
-
-function requestBody() {
-  if (state.mode === "url") {
-    const url = $("#deck-url").value.trim();
-    if (!url) throw new Error("Paste a Moxfield or Archidekt deck link.");
-    return { url };
-  }
-  const commanders = [$("#commander").value, $("#partner").value].map(s => s.trim()).filter(Boolean);
-  const deckList = $("#deck-list").value.trim();
-  if (!commanders.length) throw new Error("Name your commander.");
-  if (!deckList) throw new Error("Paste your deck list.");
-  return { commanders, deckList, deckName: commanders.join(" & ") };
-}
-
-function clearInputs() {
-  for (const id of ["#deck-url", "#commander", "#partner", "#deck-list"]) $(id).value = "";
+// ── Input: one deck link ────────────────────────────────────────────────────
+function deckLink() {
+  const url = $("#deck-url").value.trim();
+  if (!url) throw new Error("Paste a Moxfield or Archidekt deck link.");
+  return url;
 }
 
 // ── Analyze: each deck becomes the next card on the sheet ───────────────────
@@ -66,19 +47,19 @@ $("#deck-form").addEventListener("submit", async e => {
     setError(`The sheet is full (${MAX_CARDS}). Download it, or remove a deck.`);
     return;
   }
-  let body;
-  try { body = requestBody(); } catch (err) { setError(err.message); return; }
+  let url;
+  try { url = deckLink(); } catch (err) { setError(err.message); return; }
 
   const btn = $("#analyze");
   btn.disabled = true;
-  btn.textContent = "analyzing…";
+  btn.textContent = "reading your deck…";
   try {
     let res;
     try {
       res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ url }),
       });
     } catch {
       throw new Error("Couldn't reach the analyzer. Check your connection.");
@@ -86,17 +67,38 @@ $("#deck-form").addEventListener("submit", async e => {
     const json = await res.json().catch(() => null);
     if (!res.ok || !json) throw new Error(json?.error ?? `Analysis failed (${res.status}).`);
     await fontsReady;
-    state.cards.push({ stats: json, gradedAt: new Date().toLocaleDateString("en-CA"), gameStyle: "", tags: [] });
-    state.sel = state.cards.length - 1;
-    clearInputs();
+    // The same deck again is a refresh, not a second card: it keeps its place
+    // and its tags, and its QR page (same id) now shows the new score.
+    const at = json.cardId ? state.cards.findIndex(c => c.stats.cardId === json.cardId) : -1;
+    if (at >= 0) {
+      state.cards[at].stats = json;
+      state.sel = at;
+    } else {
+      state.cards.push({ stats: json, gameStyle: "", tags: [] });
+      state.sel = state.cards.length - 1;
+    }
+    state.adding = false;
+    $("#deck-url").value = "";
     commit();
-    $("#editor").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
     setError(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "analyze";
+    btn.textContent = "make my bracket card";
   }
+});
+
+$("#cancel").addEventListener("click", () => {
+  state.adding = false;
+  setError(null);
+  render();
+});
+
+$("#add").addEventListener("click", () => {
+  state.adding = true;
+  render();
+  $("#deck-url").focus();
 });
 
 function setError(msg) {
@@ -182,10 +184,10 @@ function cardStats(card) {
     title: s.commanders?.length ? s.commanders.join(" // ") : s.name,
     score: s.score,
     bracket: s.bracket,
-    // The live decklist when there is one (it never goes stale); else the
-    // ScryCheck page. The link back to ScryCheck is printed as text on the card.
-    qrUrl: s.sourceUrl || s.deckUrl || "https://scrycheck.com/",
-    gradedAt: card.gradedAt ?? null,
+    // This deck's permanent page, which shows the latest saved score. Without
+    // one (storage not set up, or a pasted list) fall back to the deck itself.
+    qrUrl: s.cardId ? `${location.origin}/c/${s.cardId}` : (s.sourceUrl || s.deckUrl || "https://scrycheck.com/"),
+    asOf: (s.scoredAt ?? "").slice(0, 10) || null,
     catalogSeed: s.sourceUrl || `${s.commanders?.join("|")}|${s.name}`,
     gameStyleLabel: GAME_STYLES.find(([v]) => v === card.gameStyle)?.[1] ?? null,
     tags: card.tags,
@@ -211,11 +213,18 @@ function chip(text, on, onClick, label) {
 
 function render() {
   const card = current();
-  $("#editor").hidden = !state.cards.length;
+  const has = state.cards.length > 0;
+  // One input until there is a card; then the card, with the input one tap away.
+  $("#deck-form").hidden = has && !state.adding;
+  $("#result").hidden = !has || state.adding;
+  $("#lede").hidden = has;
+  $("#cancel").hidden = !has;
   $("#count").textContent = `${state.cards.length} / ${MAX_CARDS}`;
-  $("#analyze").textContent = state.cards.length ? "analyze + add to sheet" : "analyze";
+  $("#decks").hidden = state.cards.length < 2;
+  $("#add").hidden = state.cards.length >= MAX_CARDS;
+  $("#download").textContent = state.cards.length > 1 ? `print all ${state.cards.length} cards` : "print it";
 
-  // The decks on the sheet, in print order. Tap one to edit it.
+  // The decks on the sheet, in print order. Tap one to look at it.
   $("#deck-list-rows").replaceChildren(...state.cards.map((c, i) => {
     const row = document.createElement("div");
     row.className = i === state.sel ? "deck-row on" : "deck-row";
@@ -241,9 +250,9 @@ function render() {
   ));
   $("#tag-input").hidden = !card || card.tags.length >= MAX_TAGS;
   renderSuggestions();
-  $("#editing").textContent = card ? `editing ${state.sel + 1}. ${cardStats(card).title}` : "";
+  $("#editing").textContent = card ? `editing ${cardStats(card).title}` : "";
 
-  if (state.cards.length) $("#preview").innerHTML = renderSheetSVG(sheet());
+  if (card) $("#preview").innerHTML = renderCardSVG(layoutCard(cardStats(card)));
 }
 
 restore();
