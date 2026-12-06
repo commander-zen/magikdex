@@ -109,10 +109,8 @@ export default function CardPage() {
     <SiteShell page="card">
       {showForm && (
         <>
-          <PageIntro title={updating ? "Re-analyze your deck" : "Your deck’s power level, on a card."}>
-            {!updating && <p>Drop your deck link. Get a Magic-card-sized Bracket Card for the deck box.</p>}
-          </PageIntro>
-          <div ref={formRef} className="mt-6 scroll-mt-4 sm:scroll-mt-24">
+          {updating ? <PageIntro title="Re-analyze your deck" /> : <Hero />}
+          <div ref={formRef} className="mt-8 scroll-mt-4 sm:scroll-mt-24">
             {updating && (
               <Alert className="mb-5">
                 <RefreshCw aria-hidden />
@@ -132,6 +130,7 @@ export default function CardPage() {
               <Button variant="link" className="mt-2 h-auto min-h-11 px-0" onClick={() => setFresh(false)}>Back to your card</Button>
             )}
           </div>
+          {!updating && <WhyBracketCard />}
         </>
       )}
 
@@ -209,6 +208,66 @@ export default function CardPage() {
         </div>
       )}
     </SiteShell>
+  );
+}
+
+// The front door, laid out like ScryCheck's (Ben, 2026-12-06): the name, one
+// line of what it is, and the form right under it.
+function Hero() {
+  return (
+    <div className="pt-12 text-center sm:pt-16">
+      <h1 className="flex items-center justify-center gap-3 whitespace-nowrap font-display text-[clamp(1.75rem,9.5vw,3.75rem)] uppercase leading-none tracking-tight">
+        <span aria-hidden className="hidden h-14 w-10 shrink-0 place-items-center rounded-[4px] border-[3px] border-primary sm:grid">
+          <span className="h-5 w-3 rounded-[2px] bg-primary" />
+        </span>
+        Bracket Card
+      </h1>
+      <p className="mx-auto mt-4 max-w-[26ch] text-balance text-xl text-muted-foreground">
+        Your deck&rsquo;s power level and bracket, on a card for the deck box
+      </p>
+    </div>
+  );
+}
+
+// Where ScryCheck lists recent decks, this page says why the card exists.
+// Ben's case for it, in his words where he gave them (2026-11-10 and
+// 2026-12-06): the pregame bracket talk has failed; a card is a proper
+// answer to it.
+const WHY = [
+  {
+    title: "The pregame talk doesn’t work",
+    body: "“It’s like a seven.” “Bracket three, I think.” Everyone grades their own deck, nobody means the same thing, and the table finds out the truth on turn four.",
+  },
+  {
+    title: "A grade, not a guess",
+    body: "ScryCheck reads your actual list and scores every deck the same way. Bracket Card puts its power level and bracket on a card the size of a Magic card. Print it, sleeve it, keep it in the deck box.",
+  },
+  {
+    title: "Hand it over before you shuffle",
+    body: "Everyone at the table sees the same numbers, from the same source, in two seconds. Scan the QR for the full breakdown. That’s the whole conversation.",
+  },
+  {
+    title: "It stays honest when the deck changes",
+    body: "The card says when it was graded. Its QR opens the deck’s own page, which always shows the latest grade. Swap cards, re-analyze, and every copy you’ve printed is current again. No reprint.",
+  },
+];
+
+function WhyBracketCard() {
+  return (
+    <section aria-labelledby="why" className="mt-16 border-t border-border pt-10">
+      <h2 id="why" className="font-mono text-[13px] font-bold uppercase tracking-wider text-muted-foreground">Why Bracket Card</h2>
+      <div className="mt-6 space-y-7">
+        {WHY.map(({ title, body }) => (
+          <div key={title}>
+            <h3 className="text-lg font-bold leading-snug">{title}</h3>
+            <p className="mt-1.5 text-[17px] leading-relaxed text-muted-foreground">{body}</p>
+          </div>
+        ))}
+      </div>
+      <p className="mt-8 text-[17px] leading-relaxed">
+        It&rsquo;s a system in good faith. It can&rsquo;t stop anyone sandbagging, but it gives the table one honest place to start.
+      </p>
+    </section>
   );
 }
 

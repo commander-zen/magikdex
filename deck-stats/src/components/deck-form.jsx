@@ -16,8 +16,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 // The card page also prefills it ({ update: true, url } or { update: true,
 // commander, partner, list }) to re-analyze its current deck, and then passes
 // that deck's `page` so the new grade overwrites the same permanent page.
-// `linkFirst` (the card page) shows one input, the deck link, with a quiet way
-// to paste a list instead, and leaves the ScryCheck note to the page.
+// `linkFirst` (the card page) is laid out like ScryCheck's own front page
+// (Ben, 2026-12-06): two pill tabs, then "DECK URL · Supported: Moxfield,
+// Archidekt" over one input. The ScryCheck note is left to the page.
 export function DeckForm({ submitLabel, check = () => null, onCard, prefill, page = null, ariaLabel = "Your deck", linkFirst = false }) {
   const uid = useId();
   const [mode, setMode] = useState("url");
@@ -85,7 +86,13 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, pag
   return (
     <form onSubmit={submit} aria-label={ariaLabel} aria-busy={busy} noValidate>
       <Tabs value={mode} onValueChange={m => { setMode(m); setError(null); }}>
-        {!linkFirst && (
+        {linkFirst ? (
+          <TabsList aria-label="How to add your deck"
+                    className="mx-auto flex w-fit gap-2 border-0 bg-transparent p-0">
+            <TabsTrigger value="url" className="rounded-full px-5 data-[state=active]:bg-raised data-[state=active]:text-foreground">Import URL</TabsTrigger>
+            <TabsTrigger value="list" className="rounded-full px-5 data-[state=active]:bg-raised data-[state=active]:text-foreground">Paste list</TabsTrigger>
+          </TabsList>
+        ) : (
           <TabsList aria-label="How to add your deck">
             <TabsTrigger value="url"><Link2 aria-hidden />Deck link</TabsTrigger>
             <TabsTrigger value="list"><ListOrdered aria-hidden />Paste a list</TabsTrigger>
@@ -93,13 +100,20 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, pag
         )}
 
         <TabsContent value="url" className="space-y-2">
-          <Label htmlFor={`${uid}-url`}>Moxfield or Archidekt link</Label>
+          {linkFirst ? (
+            <div className="flex items-baseline justify-between gap-3 pt-4">
+              <Label htmlFor={`${uid}-url`} className="font-mono text-[13px] uppercase tracking-wider text-muted-foreground">Deck URL</Label>
+              <span id={`${uid}-url-hint`} className="text-right text-[13px] text-muted-foreground">Public decks on Moxfield or Archidekt</span>
+            </div>
+          ) : (
+            <Label htmlFor={`${uid}-url`}>Moxfield or Archidekt link</Label>
+          )}
           <Input
             id={`${uid}-url`} type="url" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false}
             placeholder="https://moxfield.com/decks/…" value={url} onChange={e => setUrl(e.target.value)}
-            aria-describedby={`${uid}-url-hint`}
+            aria-describedby={`${uid}-url-hint`} className={linkFirst ? "font-mono" : undefined}
           />
-          <p id={`${uid}-url-hint`} className="text-sm text-muted-foreground">The deck has to be public.</p>
+          {!linkFirst && <p id={`${uid}-url-hint`} className="text-sm text-muted-foreground">The deck has to be public.</p>}
         </TabsContent>
 
         <TabsContent value="list" className="space-y-5">
@@ -121,13 +135,6 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, pag
           </div>
         </TabsContent>
       </Tabs>
-
-      {linkFirst && (
-        <Button type="button" variant="link" className="mt-1 h-auto min-h-11 px-0 text-muted-foreground"
-                onClick={() => { setMode(mode === "url" ? "list" : "url"); setError(null); }}>
-          {mode === "url" ? "No link? Paste a list instead" : "Use a deck link instead"}
-        </Button>
-      )}
 
       {handoff && (
         <Alert className="mt-5">
