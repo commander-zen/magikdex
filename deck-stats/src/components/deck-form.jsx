@@ -16,7 +16,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 // The card page also prefills it ({ update: true, url } or { update: true,
 // commander, partner, list }) to re-analyze its current deck, and then passes
 // that deck's `page` so the new grade overwrites the same permanent page.
-export function DeckForm({ submitLabel, check = () => null, onCard, prefill, page = null, ariaLabel = "Your deck" }) {
+// `linkFirst` (the card page) shows one input, the deck link, with a quiet way
+// to paste a list instead, and leaves the ScryCheck note to the page.
+export function DeckForm({ submitLabel, check = () => null, onCard, prefill, page = null, ariaLabel = "Your deck", linkFirst = false }) {
   const uid = useId();
   const [mode, setMode] = useState("url");
   const [url, setUrl] = useState("");
@@ -83,10 +85,12 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, pag
   return (
     <form onSubmit={submit} aria-label={ariaLabel} aria-busy={busy} noValidate>
       <Tabs value={mode} onValueChange={m => { setMode(m); setError(null); }}>
-        <TabsList aria-label="How to add your deck">
-          <TabsTrigger value="url"><Link2 aria-hidden />Deck link</TabsTrigger>
-          <TabsTrigger value="list"><ListOrdered aria-hidden />Paste a list</TabsTrigger>
-        </TabsList>
+        {!linkFirst && (
+          <TabsList aria-label="How to add your deck">
+            <TabsTrigger value="url"><Link2 aria-hidden />Deck link</TabsTrigger>
+            <TabsTrigger value="list"><ListOrdered aria-hidden />Paste a list</TabsTrigger>
+          </TabsList>
+        )}
 
         <TabsContent value="url" className="space-y-2">
           <Label htmlFor={`${uid}-url`}>Moxfield or Archidekt link</Label>
@@ -118,6 +122,13 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, pag
         </TabsContent>
       </Tabs>
 
+      {linkFirst && (
+        <Button type="button" variant="link" className="mt-1 h-auto min-h-11 px-0 text-muted-foreground"
+                onClick={() => { setMode(mode === "url" ? "list" : "url"); setError(null); }}>
+          {mode === "url" ? "No link? Paste a list instead" : "Use a deck link instead"}
+        </Button>
+      )}
+
       {handoff && (
         <Alert className="mt-5">
           <Send aria-hidden />
@@ -127,11 +138,14 @@ export function DeckForm({ submitLabel, check = () => null, onCard, prefill, pag
 
       {/* ScryCheck's v1 docs: every analysis, pasted lists included, becomes a
           public page on scrycheck.com. Say so before anyone taps. */}
-      <p id={`${uid}-public`} className="mt-5 text-sm text-muted-foreground">
-        Grading is done by ScryCheck, which saves every deck it grades, pasted lists included, as a public page on scrycheck.com.
-      </p>
+      {!linkFirst && (
+        <p id={`${uid}-public`} className="mt-5 text-sm text-muted-foreground">
+          Grading is done by ScryCheck, which saves every deck it grades, pasted lists included, as a public page on scrycheck.com.
+        </p>
+      )}
 
-      <Button type="submit" size="lg" className="mt-3 w-full" disabled={busy} aria-describedby={`${uid}-public`}>
+      <Button type="submit" size="lg" className={linkFirst ? "mt-4 w-full" : "mt-3 w-full"} disabled={busy}
+              aria-describedby={linkFirst ? undefined : `${uid}-public`}>
         {busy ? <><Loader2 aria-hidden className="animate-spin" />Grading…</> : submitLabel}
       </Button>
 

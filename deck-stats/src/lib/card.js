@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
-import { VECTORS, gradeDate } from "./tags.js";
+import { gradeDate } from "./tags.js";
 
 // THE BRACKET CARD — the MSCHF-inspired landscape card lifted out of
 // magikdex (LegendIdCard.jsx), now drawn ONCE as a list of primitives and
@@ -204,7 +204,7 @@ export function layoutCard(stats) {
 
   // The spine: the only part visible with the card slotted upright.
   rect(0, 0, IW, 16, INK);
-  // The card names itself, in the same voice as PLAY PROFILE. (It said
+  // The card names itself, in small caps like its QR caption. (It said
   // "deckStats" until Ben renamed the site after the card, 2026-11-10.)
   text("BRACKET CARD", 46, 44, "mono700", 22, GRAY, 0.14);
 
@@ -257,57 +257,38 @@ export function layoutCard(stats) {
 
   rect(612, 44, 2, IH - 88, TRACK);
 
-  // ── Play profile: the five ScryCheck vectors ──────────────────────────────
-  const colX = 640, colR = IW - 44;
-  text("PLAY PROFILE", colX, 44, "mono700", 22, GRAY, 0.1);
-  rect(colX, 82, colR - colX, 2, INK);
+  // ── The right column: the QR, and what it's for ─────────────────────────
+  // No vector bars on the card (Ben, 2026-12-06): one card swap makes them
+  // wrong. The five vectors live on the deck page the QR opens, which always
+  // shows the latest saved grade (Ben, 2026-12-04). A card with no page (saved
+  // before pages existed, or the save failed) falls back to the deck's own
+  // list, then to ScryCheck's analysis. The caption says which.
+  const colX = 640, colR = IW - 44, colW = colR - colX;
+  const QR = 290;
+  const qx = colX + (colW - QR) / 2, qy = 60;
+  rect(qx, qy, QR, QR, INK);
+  rect(qx + 2, qy + 2, QR - 4, QR - 4, "#FFFFFF");
+  if (stats.qrUrl) P.push(...qrRects(stats.qrUrl, qx + 2, qy + 2, QR - 4));
+  const caption = {
+    page: "SCAN FOR CURRENT SCORE + BREAKDOWN",
+    list: "SCAN FOR THE LIVE DECKLIST",
+  }[stats.qrKind] ?? "SCAN FOR THE FULL ANALYSIS";
+  let cy = qy + QR + 26;
+  for (const l of wrap(caption, "mono700", 22, colW, 0.06)) {
+    text(l, colX + (colW - measure(l, "mono700", 22, 0.06)) / 2, cy, "mono700", 22, INK, 0.06);
+    cy += 22 * 1.4;
+  }
 
-  const LABEL = 24, VALUE = 30, GAP = 14, VALUE_W = 56, ROW = 54;
-  const labelW = Math.max(...VECTORS.map(v => measure(v.label, "mono700", LABEL, 0.02)));
-  const barX = colX + labelW + GAP;
-  const barW = colR - VALUE_W - GAP - barX;
-  VECTORS.forEach((v, i) => {
-    const mid = 100 + i * ROW + 20;
-    text(v.label, colX, mid - (FONTS.mono700.cap * LABEL) / 2, "mono700", LABEL, INK, 0.02);
-    rect(barX, mid - 8, barW, 16, TRACK);
-    const n = stats.vectors?.[v.key];
-    const has = typeof n === "number";
-    if (has && n > 0) rect(barX, mid - 8, (barW * Math.min(100, n)) / 100, 16, INK);
-    // Ungraded prints an em dash, never a zero: zero is a real ScryCheck
-    // reading ("virtually absent"), so an unknown drawn as one is a false claim.
-    const val = has ? String(Math.round(n)) : "—";
-    const vw = measure(val, "mono800", VALUE);
-    text(val, colR - vw, mid - (FONTS.mono800.cap * VALUE) / 2, "mono800", VALUE, has ? INK : GRAY);
-  });
-
-  // ── Which list the bars describe, right under them ───────────────────────
-  // The date moved up by the power + bracket ("as of"); the fingerprint of
-  // the graded list and ScryCheck's model version stay here as the proof.
-  const stampTop = 100 + VECTORS.length * ROW + 16;
-  rect(colX, stampTop - 18, colR - colX, 2, INK);
+  // Which list the printed grade describes: the fingerprint of the graded
+  // list and ScryCheck's model version, small, as the proof.
   const proof = date
     ? [stats.deckHash && `list #${stats.deckHash.slice(0, 8)}`, shortVersion(stats.scoringVersion)].filter(Boolean).join(" · ")
     : "re-analyze to grade this list";
   // The version is the first thing to go if the line runs out of room.
-  const proofLine = measure(proof, "mono500", 18, 0.02) <= colR - colX ? proof : proof.split(" · ")[0];
-  if (proofLine) text(proofLine, colX, stampTop, "mono500", 18, GRAY, 0.02);
-
-  // QR → the deck's permanent Bracket Card page (Ben, 2026-12-04), which
-  // shows the latest saved grade, so a printed card never goes stale. A card
-  // with no page (saved before pages existed, or the save failed) falls back
-  // to the deck's own list, then to ScryCheck's analysis. The caption says
-  // which.
-  const QR = 230;
-  const qx = colR - QR, qy = IH - 34 - QR;
-  const caption = {
-    page: "Scan for current score + breakdown",
-    list: "scan for the live decklist",
-  }[stats.qrKind] ?? "scan for the full analysis";
-  wrap(caption, "mono500", 18, qx - colX - 14, 0.02)
-    .forEach((l, i) => text(l, colX, qy + 6 + i * 18 * 1.35, "mono500", 18, GRAY, 0.02));
-  rect(qx, qy, QR, QR, INK);
-  rect(qx + 2, qy + 2, QR - 4, QR - 4, "#FFFFFF");
-  if (stats.qrUrl) P.push(...qrRects(stats.qrUrl, qx + 2, qy + 2, QR - 4));
+  const proofLine = measure(proof, "mono500", 18, 0.02) <= colW ? proof : proof.split(" · ")[0];
+  if (proofLine) {
+    text(proofLine, colX + (colW - measure(proofLine, "mono500", 18, 0.02)) / 2, IH - 34 - FONTS.mono500.cap * 18, "mono500", 18, GRAY, 0.02);
+  }
 
   for (let i = start; i < P.length; i++) { P[i].x += BORDER; P[i].y += BORDER; }
   return P;
