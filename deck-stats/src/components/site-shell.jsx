@@ -1,15 +1,9 @@
-import { IdCard, LayoutGrid, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-// Three top-level pages, so all three are always visible (NN/g: with a few
-// top-level destinations, show them; don't bury them in a menu).
-const PAGES = [
-  { id: "card", href: "/", label: "Card", Icon: IdCard },
-  { id: "sheet", href: "/sheet.html", label: "Sheet of 9", Icon: LayoutGrid },
-  { id: "playtest", href: "/playtest.html", label: "Play test", Icon: Layers },
-];
+// No page tabs (Ben, 2026-12-07: removed). The card page leads to the sheet
+// of 9 and the play test print from its result, and the name goes home.
 
-export function SiteShell({ page, children }) {
+export function SiteShell({ children }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -26,28 +20,6 @@ export function SiteShell({ page, children }) {
             </span>
             <span className="font-display text-xl leading-none tracking-tight">Bracket Card</span>
           </a>
-          <nav aria-label="Pages">
-            <ul className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-card p-1 sm:flex">
-              {PAGES.map(({ id, href, label, Icon }) => {
-                const current = id === page;
-                return (
-                  <li key={id}>
-                    <a
-                      href={href}
-                      aria-current={current ? "page" : undefined}
-                      className={cn(
-                        "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md px-3 text-[13px] font-semibold sm:flex-row sm:gap-2 sm:text-[15px]",
-                        current ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-raised hover:text-foreground",
-                      )}
-                    >
-                      <Icon aria-hidden className="size-[18px]" />
-                      {label}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
         </div>
       </header>
 

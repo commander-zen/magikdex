@@ -223,7 +223,7 @@ function Hero() {
         Bracket Card
       </h1>
       <p className="mx-auto mt-4 max-w-[26ch] text-balance text-xl text-muted-foreground">
-        Your deck&rsquo;s power level and bracket, on a card for the deck box
+        It&rsquo;s like if your commander deck had a business card
       </p>
     </div>
   );
